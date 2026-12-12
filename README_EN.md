@@ -31,13 +31,33 @@ Use `npm run deploy` to deploy to Cloudflare Workers.
 
 ## 📝 Project Introduction
 
-AegisChat is a truly end-to-end encrypted chat system that implements a complete zero-knowledge architecture. The entire system design ensures that servers, network intermediaries, and even system administrators cannot access any plaintext message content. All encryption and decryption operations are performed locally on the client side, with the server serving only as a blind relay for encrypted data.
+AegisChat is a truly end-to-end encrypted (E2EE) chat system with a complete zero-knowledge architecture: servers, network intermediaries, and even system administrators cannot access any plaintext message content. All encryption and decryption happens locally on the client, and the server acts only as a **blind relay** — no database, no message history.
+
+On top of that, AegisChat offers **two security levels**, switchable per room:
+
+- **Classical mode (default)**: Curve25519 end-to-end key agreement + ChaCha20 for message bodies. Works out of the box with zero extra overhead.
+- **🛡 Post-quantum mode (optional)**: layers **X25519 + ML-KEM-768 hybrid key agreement** (the NIST-standardized post-quantum KEM) on top of the classical base, defending against "harvest-now, decrypt-later (HNDL)" attacks. Enabling it requires all members to re-negotiate in place, and the server **cannot silently downgrade**.
 
 ### System Architecture
-- **Frontend**: ES6+ modular JavaScript, no framework dependencies
-- **Backend**: Cloudflare Workers + Durable Objects
+- **Frontend**: ES6+ modular JavaScript, no framework; the post-quantum module is lazily loaded (never downloaded if disabled)
+- **Backend**: Cloudflare Workers + Durable Objects (Workers natively support ML-KEM / ML-DSA)
 - **Communication**: Real-time bidirectional WebSocket communication
 - **Build**: Vite modern build tool
+
+## 🛡 Post-Quantum Encryption (Optional Mode)
+
+**The problem it solves**: Today's elliptic-curve key agreements (Curve25519 / P-384 ECDH) and RSA authentication are broken by **Shor's algorithm** on a sufficiently powerful quantum computer. An attacker can **record your encrypted traffic now** and decrypt it in bulk once quantum machines arrive — this is **Harvest-Now-Decrypt-Later (HNDL)**. AegisChat's post-quantum mode is built for exactly these "high-value, must-stay-secret-for-years" conversations.
+
+**What it does**:
+- Each peer's session key is derived from a **hybrid** of `X25519 (classical fallback) + ML-KEM-768 (quantum-resistant)`. Even if one is broken in the future, the other still protects you — security only goes up, never down.
+- Key derivation now uses standard **HKDF** (binding the suite, room, and both identities into the info) and **AES-GCM authenticated encryption** (tamper-evident integrity).
+- The negotiated suite is **bound into the key**: any handshake result below a peer's recorded security floor makes the derived keys mismatch and decryption fail outright — so a downgrade is not silently allowed, it breaks the session.
+
+**Why it is opt-in (the cost)**: Browsers don't yet natively support post-quantum algorithms, so an enabling client downloads a one-time ~0.6–1 MB WebAssembly crypto module, handshake public keys grow from 32 B to ~1.2 KB (~30× wire size), and each peer spends a few extra ms of CPU during handshake. That's why the mode is **off by default and enabled per room**; the vast majority of users stay on the zero-overhead classical mode.
+
+**Scope note**: the post-quantum mode protects the **long-term confidentiality of message bodies**. It does not remove metadata exposure (who is in which room, who you DM, message sizes/timing) to traffic analysis, and it does not retroactively protect messages sent before you switched it on.
+
+
 
 ## 🔐 Zero-Knowledge Architecture Design
 

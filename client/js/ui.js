@@ -730,11 +730,15 @@ export function openQuantumConfirmModal() {
 			<li><strong>兼容 Compat:</strong> ${t('quantum.modal_compat', 'Old clients will show as not ready; no silent claim.')}</li>
 			<li><strong>降级 Downgrade:</strong> ${t('quantum.modal_downgrade', 'Cannot be silently downgraded by the server.')}</li>
 		</ul>
+		<div style="margin-top:2px;">
+			<a href="#" class="q-explain" style="font-size:13px;color:#1a7f37;text-decoration:none;">🛡 ${t('quantum.explain_link', 'What is post-quantum encryption?')}</a>
+		</div>
 		<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;">
 			<button class="q-cancel" style="border:1px solid #d0d4d9;background:#fff;color:#333;border-radius:8px;padding:8px 14px;cursor:pointer;">${t('quantum.cancel', 'Cancel')}</button>
 			<button class="q-ok" style="border:none;background:#1a7f37;color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer;">${t('quantum.confirm', 'Enable & re-negotiate')}</button>
 		</div>
 	`);
+	overlay.querySelector('.q-explain').onclick = (e) => { e.preventDefault(); openPqExplainModal(); };
 	overlay.querySelector('.q-cancel').onclick = close;
 	overlay.querySelector('.q-ok').onclick = async () => {
 		const btn = overlay.querySelector('.q-ok');
@@ -749,6 +753,29 @@ export function openQuantumConfirmModal() {
 		}
 		refreshQuantumUI();
 	};
+}
+
+// 抗量子加密介绍:从确认框"什么是抗量子加密?"点击进入。
+export function openPqExplainModal() {
+	const section = (title, body) => `
+		<div style="margin-bottom:14px;">
+			<div style="font-weight:600;font-size:14px;color:#1a7f37;margin-bottom:4px;">${escapeHTML(title)}</div>
+			<div style="font-size:13px;line-height:1.7;color:#444;">${escapeHTML(body)}</div>
+		</div>`;
+	const { overlay, close } = modalShell(`
+		<h1 style="margin-top:0;">🛡 ${t('quantum.explain_title', 'About post-quantum encryption')}</h1>
+		<div style="max-height:60vh;overflow:auto;padding-right:4px;">
+			${section(t('quantum.explain_threat_t', ''), t('quantum.explain_threat_b', ''))}
+			${section(t('quantum.explain_kem_t', ''), t('quantum.explain_kem_b', ''))}
+			${section(t('quantum.explain_aead_t', ''), t('quantum.explain_aead_b', ''))}
+			${section(t('quantum.explain_cost_t', ''), t('quantum.explain_cost_b', ''))}
+			${section(t('quantum.explain_scope_t', ''), t('quantum.explain_scope_b', ''))}
+		</div>
+		<div style="display:flex;justify-content:flex-end;margin-top:8px;">
+			<button class="q-ok" style="border:none;background:#1a7f37;color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer;">${t('quantum.explain_close', 'Got it')}</button>
+		</div>
+	`);
+	overlay.querySelector('.q-ok').onclick = close;
 }
 
 // 关闭需显式本地授权(对应"降级只能由本地 force"铁律)。
