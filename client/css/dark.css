@@ -1,0 +1,275 @@
+/* Dark color scheme — follows the OS setting automatically.
+   暗色模式：跟随系统 prefers-color-scheme 自动切换；
+   也可由 JS 在 <html> 上设置 data-color-scheme="dark" 手动强制暗色，
+   或 data-color-scheme="light" 强制浅色（覆盖系统）。
+   实现方式：暗色时定义 --nc-* 变量，下面的组件规则用
+   var(--nc-*, 浅色原值) 引用；浅色时变量未定义、自动回退原值，
+   因此本文件必须在其他样式表之后加载。 */
+
+:root {
+	color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-color-scheme="light"]) {
+		--nc-bg: #0f1419;
+		--nc-surface: #17202a;
+		--nc-surface-2: #1f2a36;
+		--nc-surface-hover: #243242;
+		--nc-text: #e6edf3;
+		--nc-text-muted: #9fb0c0;
+		--nc-text-faint: #71869a;
+		--nc-border: #2b3a47;
+		--nc-bubble-me: #14507e;
+		--nc-bubble-other: #1f2a36;
+		--nc-bubble-system: rgba(31, 42, 54, 0.88);
+		--nc-room-active: #14507e;
+		--nc-input-bg: #101820;
+		--nc-modal-bg: rgba(6, 10, 14, 0.6);
+		--nc-scrollbar: #33465a;
+		--nc-scrollbar-hover: #42597a;
+		--surface-color: #17202a;
+	}
+}
+
+:root[data-color-scheme="dark"] {
+	--nc-bg: #0f1419;
+	--nc-surface: #17202a;
+	--nc-surface-2: #1f2a36;
+	--nc-surface-hover: #243242;
+	--nc-text: #e6edf3;
+	--nc-text-muted: #9fb0c0;
+	--nc-text-faint: #71869a;
+	--nc-border: #2b3a47;
+	--nc-bubble-me: #14507e;
+	--nc-bubble-other: #1f2a36;
+	--nc-bubble-system: rgba(31, 42, 54, 0.88);
+	--nc-room-active: #14507e;
+	--nc-input-bg: #101820;
+	--nc-modal-bg: rgba(6, 10, 14, 0.6);
+	--nc-scrollbar: #33465a;
+	--nc-scrollbar-hover: #42597a;
+	--surface-color: #17202a;
+}
+
+/* ---- 基础 ---- */
+body,
+.container,
+.login-page {
+	background: var(--nc-bg, #fff);
+	color: var(--nc-text, inherit);
+}
+
+/* ---- 登录页 ---- */
+.flip-card-front,
+.flip-card-back,
+.login-modal-card {
+	background: var(--nc-surface, #fff);
+	color: var(--nc-text, inherit);
+}
+.login-modal-bg {
+	background: var(--nc-modal-bg, rgba(255, 255, 255, 0.5));
+}
+.help-content,
+.help-section h3,
+.help-section li strong {
+	color: var(--nc-text, #333);
+}
+.help-section p,
+.help-section ol,
+.help-section ul,
+.subtips {
+	color: var(--nc-text-muted, #666);
+}
+.help-btn {
+	color: var(--nc-text-muted, #666);
+}
+.help-content::-webkit-scrollbar-track {
+	background: var(--nc-surface-2, #f1f1f1);
+}
+.help-content::-webkit-scrollbar-thumb {
+	background: var(--nc-scrollbar, #c1c1c1);
+}
+.help-content::-webkit-scrollbar-thumb:hover {
+	background: var(--nc-scrollbar-hover, #a8a8a8);
+}
+.input-group label:not(.floating-label) {
+	color: var(--nc-text-muted, #888);
+}
+.input-group input {
+	background: var(--nc-input-bg, #fafbfc);
+	border-color: var(--nc-border, #e5e5e5);
+	color: var(--nc-text, inherit);
+}
+.input-group input:focus {
+	background: var(--nc-input-bg, #fff);
+}
+
+/* ---- 侧边栏 / 房间列表 ---- */
+.sidebar,
+.sidebar-user,
+.sidebar .rooms,
+.sidebar .join-room,
+.room {
+	background: var(--nc-surface, #fff);
+	color: var(--nc-text, inherit);
+}
+.room:hover:not(.active),
+.sidebar .join-room:hover,
+.settings-btn:hover,
+.settings-back-btn:hover,
+.settings-close:hover {
+	background: var(--nc-surface-hover, #f5f5f5);
+}
+.room.active,
+.room.active:hover {
+	background: var(--nc-room-active, #7bc0ff);
+}
+.room .lastmsg {
+	color: var(--nc-text-muted, #888);
+}
+.room .time {
+	color: var(--nc-text-faint, #999);
+}
+
+/* ---- 设置 ---- */
+.settings-sidebar,
+.settings-header,
+.settings-content {
+	background: var(--nc-surface, #fff);
+	color: var(--nc-text, inherit);
+}
+.settings-section-title,
+.settings-item {
+	color: var(--nc-text, #222);
+}
+.settings-item-description {
+	color: var(--nc-text-muted, #666);
+}
+.language-select,
+.language-select option {
+	background: var(--nc-surface-2, #fff);
+	color: var(--nc-text, #333);
+	border-color: var(--nc-border, #e0e0e0);
+}
+.language-select option:hover {
+	background: var(--nc-surface-hover, #f5f5f5);
+}
+.theme-selector {
+	background: var(--nc-surface-2, #f8f9fa);
+}
+.slider {
+	background: var(--nc-border, #e0e0e0);
+}
+.settings-close {
+	color: var(--nc-text-muted, #888);
+}
+
+/* ---- 主聊天区 ---- */
+.main-header,
+.pinned {
+	background: var(--nc-surface, #fff);
+	color: var(--nc-text, inherit);
+	border-color: var(--nc-border, #eee);
+}
+.main-header .group-title {
+	color: var(--nc-text, #222);
+}
+.main-header-members {
+	color: var(--nc-text-muted, #888);
+}
+/* 暗色时压暗壁纸，避免浅色壁纸晃眼 */
+@media (prefers-color-scheme: dark) {
+	:root:not([data-color-scheme="light"]) .main::before {
+		filter: brightness(0.35) saturate(0.8);
+	}
+}
+:root[data-color-scheme="dark"] .main::before {
+	filter: brightness(0.35) saturate(0.8);
+}
+
+/* ---- 消息气泡 ---- */
+.bubble.me {
+	background: var(--nc-bubble-me, #e3fee0);
+	color: var(--nc-text, #222);
+}
+.bubble.other {
+	background: var(--nc-bubble-other, #fff);
+	color: var(--nc-text, #222);
+}
+.bubble.system {
+	background: var(--nc-bubble-system, #f0f4f8b3);
+	color: var(--nc-text-muted, #555);
+}
+.bubble .bubble-meta,
+.bubble-meta {
+	color: var(--nc-text-faint, #999);
+}
+.file-name {
+	color: var(--nc-text, inherit);
+}
+.file-meta {
+	color: var(--nc-text-muted, inherit);
+}
+
+/* ---- 输入区 ---- */
+.input-message-input,
+.chat-input {
+	color: var(--nc-text, inherit);
+}
+.input-field-placeholder {
+	color: var(--nc-text-faint, inherit);
+}
+.more-menu {
+	background: var(--nc-surface, #fff);
+	color: var(--nc-text, inherit);
+}
+.more-menu-item:hover {
+	background: var(--nc-surface-hover, #f5f5f5);
+}
+
+/* ---- 右侧成员栏 ---- */
+.rightbar {
+	background: var(--nc-surface, #fff);
+	color: var(--nc-text, inherit);
+}
+.rightbar .group-info .group-desc,
+.member .member-status {
+	color: var(--nc-text-muted, inherit);
+}
+.member:hover {
+	background: var(--nc-surface-hover, #f5f5f5);
+}
+
+/* ---- 文件上传弹窗 ---- */
+.file-upload-container {
+	background: var(--nc-surface, #fff);
+	color: var(--nc-text, inherit);
+}
+.file-drop-zone {
+	border-color: var(--nc-border, #dcdcdc);
+}
+.file-drop-zone:hover,
+.file-drop-zone.drag-over,
+.file-item:hover {
+	background: var(--nc-surface-hover, #f5f5f5);
+}
+.file-item {
+	background: var(--nc-surface-2, #f8f9fa);
+}
+.file-upload-cancel-btn {
+	background: var(--nc-surface-2, #e9ecef);
+	color: var(--nc-text, inherit);
+}
+
+/* ---- 私聊气泡（phone.css 中的紫色系在暗色下压暗） ---- */
+@media (prefers-color-scheme: dark) {
+	:root:not([data-color-scheme="light"]) .bubble.private-message {
+		background-color: #3a2d5c !important;
+		color: var(--nc-text) !important;
+	}
+}
+:root[data-color-scheme="dark"] .bubble.private-message {
+	background-color: #3a2d5c !important;
+	color: var(--nc-text) !important;
+}
