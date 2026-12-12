@@ -174,7 +174,8 @@ export function renderMainHeader() {
 	const safeRoomName = escapeHTML(roomName);
 	$id("main-header").innerHTML = `<button class="mobile-menu-btn"id="mobile-menu-btn"aria-label="Open Sidebar"><svg width="35px"height="35px"viewBox="0 0 24 24"fill="none"xmlns="http://www.w3.org/2000/svg"><g id="SVGRepo_bgCarrier"stroke-width="0"></g><g id="SVGRepo_tracerCarrier"stroke-linecap="round"stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"><path fill-rule="evenodd"clip-rule="evenodd"d="M21.4498 10.275L11.9998 3.1875L2.5498 10.275L2.9998 11.625H3.7498V20.25H20.2498V11.625H20.9998L21.4498 10.275ZM5.2498 18.75V10.125L11.9998 5.0625L18.7498 10.125V18.75H14.9999V14.3333L14.2499 13.5833H9.74988L8.99988 14.3333V18.75H5.2498ZM10.4999 18.75H13.4999V15.0833H10.4999V18.75Z"fill="#808080"></path></g></svg></button><div class="main-header-center"id="main-header-center"><div class="main-header-flex"><div class="group-title group-title-bold">#${safeRoomName}</div><span class="main-header-members">${onlineCount} ${t('ui.members', 'members')}</span></div></div><div class="main-header-actions"><button class="more-btn"id="more-btn"aria-label="More Options"><svg width="35px"height="35px"viewBox="0 0 24 24"fill="none"xmlns="http://www.w3.org/2000/svg"><g id="SVGRepo_bgCarrier"stroke-width="0"></g><g id="SVGRepo_tracerCarrier"stroke-linecap="round"stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"><circle cx="12"cy="6"r="1.5"fill="#808080"></circle><circle cx="12"cy="12"r="1.5"fill="#808080"></circle><circle cx="12"cy="18"r="1.5"fill="#808080"></circle></g></svg></button><button class="mobile-info-btn"id="mobile-info-btn"aria-label="Open Members"><svg width="35px"height="35px"viewBox="0 0 24 24"fill="none"xmlns="http://www.w3.org/2000/svg"><g id="SVGRepo_bgCarrier"stroke-width="0"></g><g id="SVGRepo_tracerCarrier"stroke-linecap="round"stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"><path fill-rule="evenodd"clip-rule="evenodd"d="M16.0603 18.307C14.89 19.0619 13.4962 19.5 12 19.5C10.5038 19.5 9.10996 19.0619 7.93972 18.307C8.66519 16.7938 10.2115 15.75 12 15.75C13.7886 15.75 15.3349 16.794 16.0603 18.307ZM17.2545 17.3516C16.2326 15.5027 14.2632 14.25 12 14.25C9.73663 14.25 7.76733 15.5029 6.74545 17.3516C5.3596 15.9907 4.5 14.0958 4.5 12C4.5 7.85786 7.85786 4.5 12 4.5C16.1421 4.5 19.5 7.85786 19.5 12C19.5 14.0958 18.6404 15.9908 17.2545 17.3516ZM21 12C21 16.9706 16.9706 21 12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12ZM12 12C13.2426 12 14.25 10.9926 14.25 9.75C14.25 8.50736 13.2426 7.5 12 7.5C10.7574 7.5 9.75 8.50736 9.75 9.75C9.75 10.9926 10.7574 12 12 12ZM12 13.5C14.0711 13.5 15.75 11.8211 15.75 9.75C15.75 7.67893 14.0711 6 12 6C9.92893 6 8.25 7.67893 8.25 9.75C8.25 11.8211 9.92893 13.5 12 13.5Z"fill="#808080"></path></g></svg></button><div class="more-menu"id="more-menu"><div class="more-menu-item"data-action="share">${t('action.share', 'Share')}</div><div class="more-menu-item"data-action="exit">${t('action.exit', 'Quit')}</div></div></div>`;
 	setupMoreBtnMenu();
-	setupMobileUIHandlers()
+	setupMobileUIHandlers();
+	injectQuantumControl()
 }
 
 // Setup mobile UI event handlers
@@ -646,4 +647,147 @@ export function initFlipCard() {
 		e.stopPropagation();
 		toggleFlip();
 	});
+}
+
+// ============================================================================
+// 后量子模式 UI(post-quantum mode UI)
+// ============================================================================
+// 提供:头部盾形开关 + 状态徽章 + 开启前确认模态框(告知全员重协商 + 开销)+ 关闭需显式降级确认。
+
+function getActiveChat() {
+	const rd = roomsData[activeRoomIndex];
+	return rd && rd.chat ? rd.chat : null;
+}
+
+// 依据实际协商状态(非服务器布尔)生成徽章文案与配色。
+function quantumBadge(status) {
+	if (!status) return { text: t('quantum.status_classical', 'Classical E2EE'), color: '#8a8f98', dot: '#9aa0a6' };
+	if (status.trulyQuantum) return { text: t('quantum.status_quantum', 'Quantum-resistant'), color: '#1a7f37', dot: '#2ea043' };
+	if (status.requested && status.kemReady && status.pq > 0) return { text: `${t('quantum.status_partial', 'Partly upgraded')} ${status.pq}/${status.total}`, color: '#9a6700', dot: '#d4a72c' };
+	if (status.requested && !status.kemReady) return { text: t('quantum.status_partial', 'Partly upgraded'), color: '#9a6700', dot: '#d4a72c' };
+	return { text: t('quantum.status_classical', 'Classical E2EE'), color: '#8a8f98', dot: '#9aa0a6' };
+}
+
+// 在头部动作区注入盾形开关 + 徽章。renderMainHeader 每次重写 innerHTML,故由其末尾调用。
+export function injectQuantumControl() {
+	const actions = document.querySelector('.main-header-actions');
+	if (!actions) return;
+	const chat = getActiveChat();
+	const status = chat && typeof chat.getQuantumStatus === 'function' ? chat.getQuantumStatus() : null;
+	const badge = quantumBadge(status);
+
+	let ctrl = document.getElementById('quantum-ctrl');
+	if (!ctrl) {
+		ctrl = document.createElement('button');
+		ctrl.id = 'quantum-ctrl';
+		ctrl.className = 'quantum-ctrl';
+		ctrl.style.cssText = 'display:inline-flex;align-items:center;gap:6px;border:1px solid #e2e5e9;background:#fff;color:#333;border-radius:20px;padding:4px 10px;font-size:12px;cursor:pointer;margin-right:4px;';
+		ctrl.addEventListener('click', (e) => {
+			e.stopPropagation();
+			const c = getActiveChat();
+			const st = c && c.getQuantumStatus ? c.getQuantumStatus() : null;
+			if (st && st.requested) openQuantumDisableModal();
+			else openQuantumConfirmModal();
+		});
+		// 插到 more-btn 之前
+		actions.insertBefore(ctrl, actions.firstChild);
+	}
+	ctrl.innerHTML = `<span style="width:8px;height:8px;border-radius:50%;background:${badge.dot};display:inline-block"></span><span>${escapeHTML(badge.text)}</span>`;
+}
+
+// 刷新徽章(room.js 收到 onQuantumChange 时调用)
+export function refreshQuantumUI() {
+	injectQuantumControl();
+}
+
+function modalShell(innerHtml) {
+	const overlay = document.createElement('div');
+	overlay.className = 'login-modal';
+	overlay.innerHTML = `<div class="login-modal-bg"></div><div class="login-modal-card" style="max-width:480px;">${innerHtml}</div>`;
+	document.body.appendChild(overlay);
+	const close = () => overlay.remove();
+	const bg = overlay.querySelector('.login-modal-bg');
+	if (bg) bg.addEventListener('click', close);
+	return { overlay, close };
+}
+
+// 开启前确认框:明确"全员重协商 + 各项开销 + 旧客户端未就绪 + 不可静默降级"。
+export function openQuantumConfirmModal() {
+	const chat = getActiveChat();
+	if (!chat || typeof chat.enableQuantum !== 'function') {
+		window.addSystemMsg && window.addSystemMsg(t('quantum.load_notready', 'Post-quantum module unavailable.'));
+		return;
+	}
+	const { overlay, close } = modalShell(`
+		<h1 style="margin-top:0;">🛡 ${t('quantum.modal_title', 'Enable post-quantum encryption?')}</h1>
+		<p style="font-size:14px;line-height:1.6;color:#444;">${t('quantum.modal_body', 'Switch this room to a quantum-resistant key exchange.')}</p>
+		<ul style="font-size:13px;line-height:1.7;color:#444;padding-left:18px;">
+			<li><strong>重协商 Renegotiation:</strong> ${t('quantum.modal_renegotiate', 'All members must re-negotiate in place.')}</li>
+			<li><strong>开销 Overhead:</strong> ${t('quantum.modal_overhead', 'Cost for members who enable it:')}</li>
+			<li style="margin-left:14px;">• ${t('quantum.modal_overhead_wasm', '~0.6-1MB WASM download')}</li>
+			<li style="margin-left:14px;">• ${t('quantum.modal_overhead_size', 'public keys 32B → ~1.2KB (~30x)')}</li>
+			<li style="margin-left:14px;">• ${t('quantum.modal_overhead_cpu', 'a few ms CPU per peer, one-time')}</li>
+			<li><strong>兼容 Compat:</strong> ${t('quantum.modal_compat', 'Old clients will show as not ready; no silent claim.')}</li>
+			<li><strong>降级 Downgrade:</strong> ${t('quantum.modal_downgrade', 'Cannot be silently downgraded by the server.')}</li>
+		</ul>
+		<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;">
+			<button class="q-cancel" style="border:1px solid #d0d4d9;background:#fff;color:#333;border-radius:8px;padding:8px 14px;cursor:pointer;">${t('quantum.cancel', 'Cancel')}</button>
+			<button class="q-ok" style="border:none;background:#1a7f37;color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer;">${t('quantum.confirm', 'Enable & re-negotiate')}</button>
+		</div>
+	`);
+	overlay.querySelector('.q-cancel').onclick = close;
+	overlay.querySelector('.q-ok').onclick = async () => {
+		const btn = overlay.querySelector('.q-ok');
+		btn.disabled = true;
+		btn.textContent = t('ui.connecting', 'Connecting...');
+		const res = await chat.enableQuantum();
+		close();
+		if (!res || !res.ok) {
+			window.addSystemMsg && window.addSystemMsg(t('quantum.load_notready', 'Post-quantum module unavailable, staying on classical encryption.'));
+		} else {
+			window.addSystemMsg && window.addSystemMsg(t('quantum.enabled_msg', 'Post-quantum mode requested. Waiting for re-negotiation.'));
+		}
+		refreshQuantumUI();
+	};
+}
+
+// 关闭需显式本地授权(对应"降级只能由本地 force"铁律)。
+export function openQuantumDisableModal() {
+	const chat = getActiveChat();
+	if (!chat || typeof chat.disableQuantum !== 'function') return;
+	const { overlay, close } = modalShell(`
+		<h1 style="margin-top:0;">⚠️ ${t('quantum.downgrade_confirm_title', 'Disable post-quantum mode?')}</h1>
+		<p style="font-size:14px;line-height:1.6;color:#444;">${t('quantum.downgrade_warn', 'This lowers security to classical E2EE.')}</p>
+		<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;">
+			<button class="q-cancel" style="border:1px solid #d0d4d9;background:#fff;color:#333;border-radius:8px;padding:8px 14px;cursor:pointer;">${t('quantum.cancel', 'Cancel')}</button>
+			<button class="q-ok" style="border:none;background:#b42318;color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer;">${t('quantum.downgrade_confirm', 'I understand, downgrade')}</button>
+		</div>
+	`);
+	overlay.querySelector('.q-cancel').onclick = close;
+	overlay.querySelector('.q-ok').onclick = () => {
+		const res = chat.disableQuantum(true);
+		close();
+		if (res && res.ok) {
+			window.addSystemMsg && window.addSystemMsg('↩ ' + t('quantum.status_classical', 'Classical E2EE'));
+		} else {
+			window.addSystemMsg && window.addSystemMsg(t('quantum.modal_downgrade', 'Cannot be silently downgraded.'));
+		}
+		refreshQuantumUI();
+	};
+}
+
+// 供 room.js 在收到 onQuantumChange 时调用,推进聊天区系统消息。
+export function reportQuantumChange(status) {
+	if (!status) return;
+	if (!status.requested) return;
+	if (status.trulyQuantum) {
+		window.addSystemMsg && window.addSystemMsg('🛡 ' + t('quantum.allready_msg', 'All members are quantum-resistant.'));
+	} else if (status.requested && !status.kemReady) {
+		window.addSystemMsg && window.addSystemMsg(t('quantum.load_notready', 'Post-quantum module unavailable.'));
+	} else if (status.total > 0 && !status.allPq) {
+		const msg = t('quantum.partial_msg', 'Only {pq}/{total} members reached quantum.')
+			.replace('{pq}', status.pq).replace('{total}', status.total);
+		window.addSystemMsg && window.addSystemMsg(msg);
+	}
+	refreshQuantumUI();
 }

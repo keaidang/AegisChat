@@ -14,6 +14,20 @@ import chacha from 'js-chacha20';
 import {
 	Buffer
 } from 'buffer';
+// 后量子/加固改造:套件协商、长期身份密钥、AEAD、HKDF、惰性 KEM seam
+import {
+	SUITE,
+	capabilities,
+	pickMutual,
+	canTransition,
+	rank,
+	getFloor,
+	raiseFloor,
+	clearFloor
+} from './crypto/suites.js';
+import {
+	ensureKem
+} from './pq/kem.js';
 window.Buffer = Buffer;
 
 // Main NodeCrypt class for secure communication
@@ -35,6 +49,15 @@ class NodeCrypt {
 			onClientSecured: callbacks.onClientSecured || null,
 			onClientList: callbacks.onClientList || null,
 			onClientMessage: callbacks.onClientMessage || null,
+			onQuantumChange: callbacks.onQuantumChange || null,
+		};
+		// ---- 后量子模式状态(默认全关 → 与现有经典行为逐字节一致,零回归) ----
+		this.quantum = {
+			requested: false,        // 用户是否已开启量子模式
+			kemReady: false,         // liboqs-wasm 是否已加载就绪
+			loadReason: '',          // 未就绪原因(用于如实上报,绝不谎称已抗量子)
+			generation: 0,           // 重协商代号,防旧握手被重放"降级"
+			perPeer: {},             // clientId -> { suite, floor }
 		};
 		this.SERVER_KEY_STORAGE = 'nodecrypt_server_key';
 		try {
@@ -618,6 +641,112 @@ class NodeCrypt {
 		this.config.rsaPublic = serverKey;
 		return true
 	}
+
+	// ===== 后量子模式 API =====
+	// 设计要点:
+	//  - enableQuantum():用户确认"开启量子加密"后调用。真正 ML-KEM 握手依赖 liboqs-wasm;
+	//    若模块未就绪,如实返回 { ok:false } 并保持经典,UI 不得亮"已抗量子"。
+	//  - disableQuantum():遵循"只能升级不能降级"铁律,除非 force=true(本地显式授权)。
+	//  - renegotiateAll():开启/套件变化时对全员重新两两握手(in-place,不刷新页面)。
+
+	emitQuantum(extra) {
+		if (this.callbacks.onQuantumChange) {
+			try {
+				this.callbacks.onQuantumChange(this.getQuantumStatus(extra))
+			} catch (e) {
+				this.logEvent('onQuantumChange', e, 'error')
+			}
+		}
+	}
+
+	// 返回本房间量子协商汇总,供 UI 渲染徽章/告警。
+	getQuantumStatus(extra) {
+		const peers = Object.values(this.quantum.perPeer);
+		const total = peers.length;
+		let pq = 0, hardened = 0, classical = 0;
+		for (const p of peers) {
+			if (p.suite === SUITE.PQ) pq++;
+			else if (p.suite === SUITE.HARDENED) hardened++;
+			else classical++;
+		}
+		return Object.assign({
+			requested: this.quantum.requested,
+			kemReady: this.quantum.kemReady,
+			loadReason: this.quantum.loadReason,
+			total,
+			pq,
+			hardened,
+			classical,
+			allPq: total > 0 && pq === total,
+			// 只有"已请求 + kemReady + 全员达成 PQ"才允许 UI 显示"已抗量子"
+			trulyQuantum: this.quantum.requested && this.quantum.kemReady && total > 0 && pq === total,
+		}, extra || {})
+	}
+
+	// 开启后量子模式:惰性加载 wasm → 若成功则触发全员重协商。
+	async enableQuantum() {
+		this.quantum.requested = true;
+		this.emitQuantum({ phase: 'loading' });
+		const res = await ensureKem();
+		if (!res.available) {
+			this.quantum.kemReady = false;
+			this.quantum.loadReason = res.reason || 'pq_module_not_ready';
+			// 诚实:模块未就绪,保持经典,绝不谎报。
+			this.emitQuantum({ phase: 'not_ready', ok: false });
+			return { ok: false, reason: this.quantum.loadReason, status: this.getQuantumStatus() }
+		}
+		this.quantum.kemReady = true;
+		this.renegotiateAll();
+		this.emitQuantum({ phase: 'ready', ok: true });
+		return { ok: true, status: this.getQuantumStatus() }
+	}
+
+	// 关闭后量子模式:默认禁止降级,需 force(由 UI 层带用户/房主显式授权传入)。
+	disableQuantum(force = false) {
+		if (!canTransition(SUITE.PQ, SUITE.CLASSICAL, force)) {
+			// 中继无权静默降级;只有本地 force 才允许回退。
+			this.emitQuantum({ phase: 'downgrade_blocked' });
+			return { ok: false, reason: 'downgrade_requires_local_authorization' }
+		}
+		this.quantum.requested = false;
+		this.renegotiateAll();
+		this.emitQuantum({ phase: 'disabled' });
+		return { ok: true }
+	}
+
+	// 就地重协商:丢弃现有成员会话密钥,下一轮 onMessage 列表会用新能力重新两两握手。
+	// 不需要刷新页面,也不影响服务器(服务器只转发不透明的 p/c)。
+	renegotiateAll() {
+		this.quantum.generation++;
+		for (const clientId in this.channel) {
+			this.channel[clientId].shared = null;
+			this.channel[clientId].suite = null;
+			delete this.quantum.perPeer[clientId]
+		}
+	}
+
+	// 记录/更新某对端协商结果,并施加"只升不降"的 floor 闸门。
+	negotiatePeerSuite(clientId, peerIdentity, theirCaps) {
+		const mine = capabilities({ kemReady: this.quantum.kemReady });
+		let chosen = pickMutual(mine, theirCaps || [SUITE.CLASSICAL]);
+		if (!chosen) chosen = SUITE.CLASSICAL;
+		// floor 闸门:低于已记录下限的协商结果一律抬回下限(降级只能本地 force)。
+		const floor = peerIdentity ? getFloor(peerIdentity) : SUITE.CLASSICAL;
+		if (rank(chosen) < rank(floor)) {
+			if (rank(chosen) < rank(floor)) chosen = floor
+		}
+		if (peerIdentity) raiseFloor(peerIdentity, chosen);
+		this.quantum.perPeer[clientId] = { suite: chosen, floor: floor };
+		if (this.channel[clientId]) this.channel[clientId].suite = chosen;
+		return chosen
+	}
+
+	clearPeerFloor(clientId) {
+		const p = this.quantum.perPeer[clientId];
+		// 仅本地显式操作时清 floor(带外核对/用户主动降级入口)
+		if (p && p.floor) clearFloor(p.peerIdentity)
+	}
+
 };
 
 if (typeof window !== 'undefined') {

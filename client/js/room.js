@@ -11,7 +11,9 @@ import {
 } from './chat.js';
 import {
 	renderMainHeader,
-	renderUserList
+	renderUserList,
+	reportQuantumChange,
+	refreshQuantumUI
 } from './ui.js';
 import {
 	escapeHTML
@@ -39,7 +41,9 @@ export function getNewRoomData() {
 		knownUserIds: new Set(),
 		unreadCount: 0,
 		privateChatTargetId: null,
-		privateChatTargetName: null
+		privateChatTargetName: null,
+		quantumStatus: null,
+		quantumRequested: false
 	}
 }
 
@@ -132,7 +136,8 @@ export function joinRoom(userName, roomName, password, modal = null, onResult) {
 		onClientSecured: (user) => handleClientSecured(idx, user),
 		onClientList: (list, selfId) => handleClientList(idx, list, selfId),
 		onClientLeft: (clientId) => handleClientLeft(idx, clientId),
-		onClientMessage: (msg) => handleClientMessage(idx, msg)
+		onClientMessage: (msg) => handleClientMessage(idx, msg),
+		onQuantumChange: (st) => handleQuantumChange(idx, st)
 	};
 	const chatInst = new window.NodeCrypt(window.config, callbacks);
 	chatInst.setCredentials(userName, roomName, password);
@@ -334,6 +339,18 @@ export function handleClientMessage(idx, msg) {
 	const notificationMsgType = msgType.includes('_private') ? `private ${msgType.split('_')[0]}` : msgType;
 	if (window.notifyMessage) {
 		window.notifyMessage(newRd.roomName, notificationMsgType, msg.data, realUserName);
+	}
+}
+
+// Handle quantum negotiation change for a room
+// 处理某房间的后量子协商状态变化
+export function handleQuantumChange(idx, status) {
+	const rd = roomsData[idx];
+	if (!rd) return;
+	rd.quantumStatus = status;
+	if (activeRoomIndex === idx) {
+		reportQuantumChange(status);
+		refreshQuantumUI();
 	}
 }
 
