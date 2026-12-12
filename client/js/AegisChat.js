@@ -1,5 +1,5 @@
-﻿// NodeCrypt core cryptographic client for secure chat
-// NodeCrypt 安全聊天的核心加密客户端
+﻿// AegisChat core cryptographic client for secure chat
+// AegisChat 安全聊天的核心加密客户端
 
 import {
 	sha256
@@ -30,11 +30,11 @@ import {
 } from './pq/kem.js';
 window.Buffer = Buffer;
 
-// Main NodeCrypt class for secure communication
-// 用于安全通信的 NodeCrypt 主类
-class NodeCrypt {
-	// Initialize NodeCrypt instance
-	// 初始化 NodeCrypt 实例
+// Main AegisChat class for secure communication
+// 用于安全通信的 AegisChat 主类
+class AegisChat {
+	// Initialize AegisChat instance
+	// 初始化 AegisChat 实例
 	constructor(config = {}, callbacks = {}) {
 		this.config = {
 			rsaPublic: config.rsaPublic || '',
@@ -750,5 +750,5 @@ class NodeCrypt {
 };
 
 if (typeof window !== 'undefined') {
-	window.NodeCrypt = NodeCrypt
+	window.AegisChat = AegisChat
 }

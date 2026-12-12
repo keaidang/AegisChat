@@ -1,5 +1,5 @@
-// NodeCrypt post-quantum KEM lazy loader (seam)
-// NodeCrypt 后量子 KEM 惰性加载入口
+// AegisChat post-quantum KEM lazy loader (seam)
+// AegisChat 后量子 KEM 惰性加载入口
 //
 // 这是"只有开启量子的客户端才付下载开销"的关键接缝:
 // 浏览器 WebCrypto 至今没有 ML-KEM,故只能动态 import 一个 wasm 实现(liboqs 等)。
@@ -8,7 +8,7 @@
 //
 // 下一步(独立验证后再合并):安装并接入 liboqs-wasm,实现 ML-KEM-768 的
 // generateKeyPair / encapsulate / decapsulate,并导出 sizes 供协商与 UI 显示。
-// 在此之前本模块返回 null → NodeCrypt 会如实报告"PQ 未就绪",绝不谎称已抗量子。
+// 在此之前本模块返回 null → AegisChat 会如实报告"PQ 未就绪",绝不谎称已抗量子。
 
 // 预期算法:hybrid = X25519(经典兜底) + ML-KEM-768(量子)
 export const PQ_ALG = {

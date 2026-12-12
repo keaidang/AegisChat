@@ -1,5 +1,5 @@
-// NodeCrypt HKDF helpers (WebCrypto native, no extra deps)
-// NodeCrypt HKDF 辅助(浏览器原生 WebCrypto)
+// AegisChat HKDF helpers (WebCrypto native, no extra deps)
+// AegisChat HKDF 辅助(浏览器原生 WebCrypto)
 //
 // 修掉现状"把 ECDH 原始输出 slice(8,40) 直接当密钥"的问题:
 // 共享秘密必须经 HKDF 派生,并用 info 做域分离(把 suite / channel / 双方身份绑进去),

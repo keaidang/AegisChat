@@ -1,6 +1,6 @@
-// 导入 NodeCrypt 模块（加密功能模块）
-// Import the NodeCrypt module (used for encryption)
-import './NodeCrypt.js';
+// 导入 AegisChat 模块（加密功能模块）
+// Import the AegisChat module (used for encryption)
+import './AegisChat.js';
 
 // 从 util.file.js 中导入设置文件发送的函数
 // Import setupFileSend function from util.file.js

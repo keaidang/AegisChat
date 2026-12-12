@@ -1,4 +1,6 @@
-# NodeCrypt
+# AegisChat
+
+> AegisChat (formerly NodeCrypt) is a fork of this end-to-end encrypted chat system, adding an optional **post-quantum mode**. The 🛡 toggle enables X25519 + ML-KEM-768 hybrid key exchange per room; the default stays classical E2EE with zero regression. Enabling it prompts all members to re-negotiate in place (with the overhead clearly stated), and the server **cannot silently downgrade**.
 
 🌐 **[中文版 README](README.md)**
 
@@ -29,7 +31,7 @@ Use `npm run deploy` to deploy to Cloudflare Workers.
 
 ## 📝 Project Introduction
 
-NodeCrypt is a truly end-to-end encrypted chat system that implements a complete zero-knowledge architecture. The entire system design ensures that servers, network intermediaries, and even system administrators cannot access any plaintext message content. All encryption and decryption operations are performed locally on the client side, with the server serving only as a blind relay for encrypted data.
+AegisChat is a truly end-to-end encrypted chat system that implements a complete zero-knowledge architecture. The entire system design ensures that servers, network intermediaries, and even system administrators cannot access any plaintext message content. All encryption and decryption operations are performed locally on the client side, with the server serving only as a blind relay for encrypted data.
 
 ### System Architecture
 - **Frontend**: ES6+ modular JavaScript, no framework dependencies
@@ -165,6 +167,6 @@ This project is for educational and technical research purposes only and must no
 
 ---
 
-**NodeCrypt** - True End-to-End Encrypted Communication 🔐
+**AegisChat** - True End-to-End Encrypted Communication 🔐
 
 *"In the digital age, encryption is the last line of defense for privacy"*

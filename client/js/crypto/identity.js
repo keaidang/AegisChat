@@ -1,5 +1,5 @@
-// NodeCrypt long-term user identity keys
-// NodeCrypt 长期用户身份密钥
+// AegisChat long-term user identity keys
+// AegisChat 长期用户身份密钥
 //
 // 用途:
 //  - 给"握手时的会话公钥 + 支持的套件 + 重协商代号"签名,堵住中继的密钥替换/重放;

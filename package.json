@@ -1,7 +1,7 @@
 {
-  "name": "nodecrypt",
+  "name": "aegischat",
   "version": "1.0.0",
-  "description": "端到端加密房间",
+  "description": "端到端加密聊天 (AegisChat)",
   "main": "worker/index.js",
   "scripts": {
     "build": "vite build",
@@ -12,15 +12,15 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/shuaiplus/NodeCrypt.git"
+    "url": "git+https://github.com/keaidang/NodeCrypt.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "bugs": {
-    "url": "https://github.com/shuaiplus/NodeCrypt/issues"
+    "url": "https://github.com/keaidang/NodeCrypt/issues"
   },
-  "homepage": "https://github.com/shuaiplus/NodeCrypt#readme",
+  "homepage": "https://github.com/keaidang/NodeCrypt#readme",
   "devDependencies": {
     "autoprefixer": "^10.4.21",
     "cssnano": "^7.0.7",

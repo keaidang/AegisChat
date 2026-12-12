@@ -1,5 +1,5 @@
-// Room management logic for NodeCrypt web client
-// NodeCrypt 网页客户端的房间管理逻辑
+// Room management logic for AegisChat web client
+// AegisChat 网页客户端的房间管理逻辑
 
 import {
 	createAvatarSVG
@@ -139,7 +139,7 @@ export function joinRoom(userName, roomName, password, modal = null, onResult) {
 		onClientMessage: (msg) => handleClientMessage(idx, msg),
 		onQuantumChange: (st) => handleQuantumChange(idx, st)
 	};
-	const chatInst = new window.NodeCrypt(window.config, callbacks);
+	const chatInst = new window.AegisChat(window.config, callbacks);
 	chatInst.setCredentials(userName, roomName, password);
 	chatInst.connect();
 	roomsData[idx].chat = chatInst

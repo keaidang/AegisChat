@@ -1,5 +1,5 @@
-// NodeCrypt crypto-suite model + post-quantum negotiation policy
-// NodeCrypt 加密套件模型与后量子协商策略
+// AegisChat crypto-suite model + post-quantum negotiation policy
+// AegisChat 加密套件模型与后量子协商策略
 //
 // 设计原则(对应"禁静默降级"三条铁律):
 //  1. 套件有明确的安全等级排序,协商取"双方最高公共套件"。
@@ -31,7 +31,7 @@ export function isValidSuite(suite) {
 }
 
 // 本客户端"能力清单"。默认只支持 classical,确保零回归;
-// hardened / pq 需要对应实现就绪(见 NodeCrypt 里的能力探测)后才会出现在清单里。
+// hardened / pq 需要对应实现就绪(见 AegisChat 里的能力探测)后才会出现在清单里。
 export function capabilities({ kemReady = false } = {}) {
 	const list = [SUITE.CLASSICAL];
 	// WebCrypto 原生支持 AES-GCM / ECDH,故 hardened 总是可用。

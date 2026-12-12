@@ -1,5 +1,5 @@
-// NodeCrypt authenticated encryption (AEAD) helpers
-// NodeCrypt 认证加密辅助
+// AegisChat authenticated encryption (AEAD) helpers
+// AegisChat 认证加密辅助
 //
 // 修掉现状 ChaCha20(无 MAC)+ AES-CBC(无 MAC、裸补零)的两个致命缺陷:
 // 正文改用 AES-GCM(WebCrypto 原生、全平台支持),自带认证标签,任何一比特篡改都解不开。

@@ -1,4 +1,6 @@
-# NodeCrypt
+# AegisChat
+
+> AegisChat(原 NodeCrypt)是一个端到端加密聊天系统的 fork,新增可选的**抗量子(post-quantum)模式**。🛡 盾形开关可对当前房间启用 X25519 + ML-KEM-768 混合协商;默认仍为经典 E2EE,零回归。开启时会明确提示全员就地重协商及相关开销,且**服务器无法静默降级**。
 
 🌐 **[English README](README_EN.md)**
 
@@ -15,7 +17,7 @@
 
 ## 📝 项目简介
 
-NodeCrypt 是一个真正的端到端加密聊天系统，实现完全的零知识架构。整个系统设计确保服务器、网络中间人、甚至系统管理员都无法获取任何明文消息内容。所有加密和解密操作都在客户端本地进行，服务器仅作为加密数据的盲中继。
+AegisChat 是一个真正的端到端加密聊天系统，实现完全的零知识架构。整个系统设计确保服务器、网络中间人、甚至系统管理员都无法获取任何明文消息内容。所有加密和解密操作都在客户端本地进行，服务器仅作为加密数据的盲中继。
 
 ### 系统架构
 - **前端**：ES6+ 模块化 JavaScript，无框架依赖
@@ -152,6 +154,6 @@ sequenceDiagram
 
 [![Star History Chart](https://star-history.dera.page/svg?repos=shuaiplus/NodeCrypt&type=Timeline)](https://star-history.dera.page/#shuaiplus/NodeCrypt&Timeline)
 
-**NodeCrypt** - 真正的端到端加密通信 🔐
+**AegisChat** - 真正的端到端加密通信 🔐
 
 *"在数字时代，加密是保护隐私的最后一道防线"*
