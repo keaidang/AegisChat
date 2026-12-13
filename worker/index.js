@@ -26,9 +26,10 @@ export default {
 export class ChatRoom {  constructor(state, env) {
     this.state = state;
     
-    // Use objects like original server.js instead of Maps
-    this.clients = {};
-    this.channels = {};
+    // 安全:P0-4 用无原型对象,杜绝房间名 '__proto__'/'constructor' 等被当普通键时的原型链注入。
+    // 所有访问均为方括号/动态键、Object.keys、for...in、delete,均兼容无原型对象。
+    this.clients = Object.create(null);
+    this.channels = Object.create(null);
     
     this.config = {
       seenTimeout: 60000,
@@ -244,17 +245,23 @@ export class ChatRoom {  constructor(state, env) {
     connection.addEventListener('close', async (event) => {
       logEvent('close', [clientId, event], 'debug');
 
-      const channel = this.clients[clientId].channel;
+      // 安全:P0-4 记录可能已被清理路径删除;无守卫时下面解引用会抛 TypeError 中断整个
+      // async 处理器,导致 clients/channels 记录永久泄漏、密钥轮换永久失效。
+      const selfClient = this.clients[clientId];
+      if (!selfClient) return;
+
+      const channel = selfClient.channel;
 
       if (channel && this.channels[channel]) {
-        this.channels[channel].splice(this.channels[channel].indexOf(clientId), 1);
+        const members = this.channels[channel];
+        const pos = members.indexOf(clientId);
+        // 安全:P0-7 indexOf 返回 -1 时 splice(-1,1) 会误删最后一名成员
+        if (pos >= 0) members.splice(pos, 1);
 
-        if (this.channels[channel].length === 0) {
+        if (members.length === 0) {
           delete(this.channels[channel]);
         } else {
           try {
-            const members = this.channels[channel];
-
             for (const member of members) {
               const client = this.clients[member];              if (this.isClientInChannel(client, channel)) {
                 this.sendMessage(client.connection, encryptMessage({
@@ -457,8 +464,12 @@ export class ChatRoom {  constructor(state, env) {
     for (const clientId of clientsToRemove) {
       try {
         logEvent('connection-seen', clientId, 'debug');
-        this.clients[clientId].connection.close();
-        delete this.clients[clientId];
+        // 安全:P1-1 只关闭,不在此同步 delete。
+        // 先删记录会让随后到达的 close 事件因"记录已消失"而早退,房间成员列表里留下僵尸 ID、
+        // 房间条目永不回收。统一交由 close 处理器完成清理(现已幂等)。
+        if (this.clients[clientId] && this.clients[clientId].connection) {
+          this.clients[clientId].connection.close();
+        }
       } catch (error) {
         logEvent('connection-seen', error, 'error');      }
     }

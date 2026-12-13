@@ -101,10 +101,13 @@ export const decryptMessage = (message, key) => {
 
 };
 
+// 安全:P0-2 默认关闭 debug 级日志(会打印整帧密文 / 中继层载荷)。需排障时临时置 true。
+const LOG_DEBUG = false;
+
 export const logEvent = (source, message, level) => {
   if (
     level !== 'debug' ||
-    true // config.debug would go here
+    LOG_DEBUG
   ) {
 
     const date = new Date(),

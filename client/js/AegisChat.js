@@ -278,7 +278,8 @@ class AegisChat {
 			return
 		}
 		const serverDecrypted = this.decryptServerMessage(event.data, this.serverShared);
-		this.logEvent('onMessage-server-decrypted', serverDecrypted);
+		// 安全:P0-1 只记中继层动作类型,不 dump 载荷
+		this.logEvent('onMessage-server', serverDecrypted && serverDecrypted.a ? ('a=' + serverDecrypted.a) : 'n/a');
 		if (!this.isObject(serverDecrypted) || !this.isString(serverDecrypted.a)) {
 			return
 		}
@@ -357,7 +358,22 @@ class AegisChat {
 					}
 					return
 				}
-				// 'verified' 合法;'legacy' 旧客户端无签名 → 允许但标记未验证
+				// 'verified' 合法;'legacy' 无签名 → 见下
+				// 安全:P0-3 剥签名攻击 —— 中继把签名段截掉会让握手包退化成裸公钥(status='legacy')。
+				// 仅后量子(pqOnly,默认)模式下直接拒绝并告警;否则允许互操作但一定触发"未验证"告警。
+				if (pkg.status === 'legacy') {
+					if (this.quantum && this.quantum.pqOnly) {
+						this.logEvent('onMessage-client', 'rejected unsigned (legacy) handshake under pqOnly', 'error');
+						if (this.callbacks.onIdentityWarning) {
+							try { this.callbacks.onIdentityWarning(serverDecrypted.c, 'legacy_blocked') } catch (e) { /* ignore */ }
+						}
+						return
+					}
+					this.logEvent('onMessage-client', 'peer handshake unsigned (legacy)', 'error');
+					if (this.callbacks.onIdentityWarning) {
+						try { this.callbacks.onIdentityWarning(serverDecrypted.c, 'legacy') } catch (e) { /* ignore */ }
+					}
+				}
 				this.channel[serverDecrypted.c].peerIdPub = pkg.idPub || null;
 				this.channel[serverDecrypted.c].identityVerified = (pkg.status === 'verified');
 				const _xssHex = this.channel[serverDecrypted.c].keys.derive(this.clientEc.keyFromPublic(pkg.xpub, 'hex').getPublic()).toString('hex').padEnd(64, '8').substr(0, 64);
@@ -384,7 +400,8 @@ class AegisChat {
 		}
 		if (serverDecrypted.a === 'c' && this.channel[serverDecrypted.c] && this.channel[serverDecrypted.c].shared) {
 			const clientDecrypted = this.decryptClientMessage(serverDecrypted.p, this.channel[serverDecrypted.c].shared);
-			this.logEvent('onMessage-client-decrypted', clientDecrypted);
+			// 安全:P0-1 只记动作/类型,绝不 dump 端到端明文
+			this.logEvent('onMessage-client', clientDecrypted && clientDecrypted.a ? ('a=' + clientDecrypted.a + (clientDecrypted.t ? (' t=' + clientDecrypted.t) : '')) : 'n/a');
 			if (!this.isObject(clientDecrypted) || !this.isString(clientDecrypted.a)) {
 				return
 			}

@@ -259,9 +259,15 @@ export function setupImagePreview() {
 // Show the image modal
 // 显示图片模态框
 export function showImageModal(src) {
+	// 安全:P0-5 src 取自 target.src(经浏览器 URL 解析后的序列化值,data: 的 opaque path 不编码引号),
+	// 绝不能拼进 innerHTML。改为固定骨架 + 属性赋值 + 协议白名单。
+	if (typeof src !== 'string' || !/^(https?:|blob:|data:image\/(png|jpe?g|gif|webp|bmp);)/i.test(src)) {
+		return;
+	}
 	const modal = createElement('div', {
 		class: 'img-modal-bg'
-	}, `<div class="img-modal-blur"></div><div class="img-modal-content img-modal-content-overflow"><img src="${src}"class="img-modal-img"/><span class="img-modal-close">&times;</span></div>`);
+	}, `<div class="img-modal-blur"></div><div class="img-modal-content img-modal-content-overflow"><img class="img-modal-img" alt=""/><span class="img-modal-close">&times;</span></div>`);
+	modal.querySelector('img.img-modal-img').src = src;
 	document.body.appendChild(modal);
 	on($('.img-modal-close', modal), 'click', () => modal.remove());
 	on(modal, 'click', (e) => {

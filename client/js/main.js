@@ -89,7 +89,8 @@ window.config = {
 	wsAddress: `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`, // WebSocket 服务器地址 / WebSocket server address
 	//wsAddress: `wss://crypt.works`,
 	sourceUrl: '/source/',   // 源码审计页地址;改用独立域名时改成如 'https://source.x.cg.ax/'
-	debug: true                       // 是否开启调试模式 / Enable debug mode
+	// 安全:P0-1 生产默认关闭调试。仅当 URL 带 ?debug 时开启,避免明文消息进 console
+	debug: (typeof location !== 'undefined' && /[?&]debug(&|=)/.test(location.search + '&'))
 };
 
 // 在文档开始加载前就初始化语言设置，防止闪烁

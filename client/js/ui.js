@@ -813,7 +813,8 @@ function quantumBadge(status) {
 	if (status.trulyQuantum) return { text: '🛡 ' + t('quantum.status_quantum', 'Quantum-resistant'), color: '#1a7f37', dot: '#2ea043', title: t('quantum.btn_tooltip_on', 'Post-quantum on; click to view/disable') };
 	if (status.requested && status.kemReady && status.pq > 0) return { text: `🛡 ${status.pq}/${status.total}`, color: '#9a6700', dot: '#d4a72c', title: t('quantum.btn_tooltip_on', 'Post-quantum on; click to view/disable') };
 	if (status.requested && !status.kemReady) return { text: '🛡 ' + t('quantum.status_partial', 'Partly upgraded'), color: '#9a6700', dot: '#d4a72c', title: t('quantum.btn_tooltip_on', 'Post-quantum on; click to view/disable') };
-	if (status.requested && status.kemReady) return { text: '🛡 ' + t('quantum.status_quantum', 'Quantum-resistant'), color: '#1a7f37', dot: '#2ea043', title: t('quantum.btn_tooltip_on', 'Post-quantum on; click to view/disable') };
+	// 安全:P0-6 已请求且 KEM 就绪但无任何对端完成协商(pq===0)→ 绝不可显示绿色"已后量子"
+	if (status.requested && status.kemReady) return { text: (status.total > 0 ? ('🛡 0/' + status.total) : ('🛡 ' + t('quantum.status_waiting', '等待成员'))), color: '#9a6700', dot: '#d4a72c', title: t('quantum.btn_tooltip_partial', '已开启,但尚无对端完成协商') };
 	return { text: t('quantum.btn_enable', '🛡 Enable post-quantum'), color: '#8a8f98', dot: '#9aa0a6', title: t('quantum.btn_tooltip_off', 'Click to enable post-quantum encryption') };
 }
 

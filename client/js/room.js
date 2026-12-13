@@ -404,7 +404,15 @@ export function handleIdentityWarning(idx, clientId, kind) {
 	if (!rd || activeRoomIndex !== idx) return;
 	const user = rd.userMap && rd.userMap[clientId];
 	const name = user ? (user.userName || user.username || user.name || t('ui.anonymous', 'Anonymous')) : t('ui.anonymous', 'Anonymous');
-	const msg = t('identity.warning', '⚠️ 无法验证 {name} 的身份签名,连接可能被中间人劫持,已拒绝建立会话。').replace('{name}', name);
+	// 安全:P0-3 按类型给出准确文案(legacy=未签名;legacy_blocked=因仅后量子被拒)
+	let msg;
+	if (kind === 'legacy_blocked') {
+		msg = t('identity.warning_legacy_blocked', '⚠️ {name} 的握手包缺少身份签名,且已开启"仅后量子",为防中间人已拒绝建立会话。').replace('{name}', name);
+	} else if (kind === 'legacy') {
+		msg = t('identity.warning_legacy', '⚠️ {name} 的握手包缺少身份签名,无法验证其身份,请谨慎。').replace('{name}', name);
+	} else {
+		msg = t('identity.warning', '⚠️ 无法验证 {name} 的身份签名,连接可能被中间人劫持,已拒绝建立会话。').replace('{name}', name);
+	}
 	window.addSystemMsg && window.addSystemMsg(msg);
 }
 
