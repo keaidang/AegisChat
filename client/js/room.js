@@ -348,8 +348,19 @@ export function handleQuantumChange(idx, status) {
 	const rd = roomsData[idx];
 	if (!rd) return;
 	rd.quantumStatus = status;
-	if (activeRoomIndex === idx) {
+	if (activeRoomIndex !== idx) return;
+	// 按状态签名去重:仅在真正变化时播报系统消息,避免刷屏;徽章始终刷新
+	const sig = [
+		status.requested ? 1 : 0,
+		status.kemReady ? 1 : 0,
+		status.loadReason || '',
+		status.trulyQuantum ? 1 : 0,
+		status.pq + '/' + status.total
+	].join('|');
+	if (sig !== rd._pqSig) {
+		rd._pqSig = sig;
 		reportQuantumChange(status);
+	} else {
 		refreshQuantumUI();
 	}
 }

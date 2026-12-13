@@ -834,15 +834,14 @@ export function openQuantumDisableModal() {
 export function reportQuantumChange(status) {
 	if (!status) return;
 	if (!status.requested) return;
-	if (status.trulyQuantum) {
-		window.addSystemMsg && window.addSystemMsg('🛡 ' + t('quantum.allready_msg', 'All members are quantum-resistant.'));
-	} else if (status.loadReason) {
-		// 仅"真失败"才报不可用(带原因);加载阶段不误报
+	if (status.loadReason) {
 		window.addSystemMsg && window.addSystemMsg(t('quantum.load_notready', 'Post-quantum module unavailable.') + ' [' + status.loadReason + ']');
-	} else if (status.phase === 'ready') {
-		window.addSystemMsg && window.addSystemMsg(t('quantum.enabled_msg', 'Post-quantum mode requested. Waiting for re-negotiation.'));
+	} else if (status.trulyQuantum) {
+		window.addSystemMsg && window.addSystemMsg('🛡 ' + t('quantum.allready_msg', 'All members are quantum-resistant.'));
+	} else if (status.kemReady && status.total === 0) {
+		window.addSystemMsg && window.addSystemMsg(t('quantum.await_members', 'Quantum mode ready. Waiting for other members.'));
 	} else if (status.kemReady && status.total > 0 && !status.allPq) {
-		const msg = t('quantum.partial_msg', 'Only {pq}/{total} members reached quantum.')
+		const msg = t('quantum.partial_msg', 'Quantum with {pq}/{total} peers; others not enabled.')
 			.replace('{pq}', status.pq).replace('{total}', status.total);
 		window.addSystemMsg && window.addSystemMsg(msg);
 	}
