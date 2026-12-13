@@ -754,11 +754,11 @@ class AegisChat {
 
 	_restoreQuantumIntent() {
 		try {
-			if (localStorage.getItem(this._pqIntentKey() + '_only') === '1') {
-				this.quantum.pqOnly = true;
-			}
 			if (localStorage.getItem(this._pqIntentKey()) === '1') {
 				this.quantum.requested = true;
+				// 安全:Phase1-C 开启后量子即默认强制"仅后量子"(消除经典副本泄露)。
+				// 仅当用户曾显式关闭(存 '0')才允许对未升级者发经典副本。
+				this.quantum.pqOnly = (localStorage.getItem(this._pqIntentKey() + '_only') !== '0');
 				ensureKem().then((res) => {
 					if (res && res.available) {
 						this.kemImpl = res.impl;
@@ -849,11 +849,16 @@ class AegisChat {
 	}
 
 	// 房间级"仅后量子"开关:开启后本端消息只发给已协商 PQC 的对端,其余显示占位提示(消除经典副本泄露)
-	setPqOnly(on) {
+	// 安全:Phase1-C 关闭(=允许发经典副本)属降级,需 force(本地显式授权),防止被静默降级。
+	setPqOnly(on, force = false) {
+		if (!on && this.quantum.pqOnly && !force) {
+			this.emitQuantum({ phase: 'downgrade_blocked' });
+			return { ok: false, reason: 'pqonly_off_requires_local_authorization', pqOnly: this.quantum.pqOnly }
+		}
 		this.quantum.pqOnly = !!on;
 		try {
-			if (on) { localStorage.setItem(this._pqIntentKey() + '_only', '1') }
-			else { localStorage.removeItem(this._pqIntentKey() + '_only') }
+			// 三态:'1' 强制开 / '0' 用户显式关 / 缺省=默认强制开
+			localStorage.setItem(this._pqIntentKey() + '_only', on ? '1' : '0');
 		} catch (e) { /* ignore */ }
 		this.emitQuantum({ phase: 'pqonly' });
 		return { ok: true, pqOnly: this.quantum.pqOnly }
@@ -886,7 +891,8 @@ class AegisChat {
 	}
 
 	// 开启后量子模式:惰性加载 wasm → 在既有会话内就地协商 ML-KEM 混合密钥(不清空会话)。
-	async enableQuantum() {
+	// opts.pqOnly===false 表示用户显式选择"对未升级者仍发经典副本"(UI 取消勾选);否则默认强制仅后量子。
+	async enableQuantum(opts = {}) {
 		this.quantum.requested = true;
 		this.emitQuantum({ phase: 'loading' });
 		const res = await ensureKem();
@@ -901,6 +907,19 @@ class AegisChat {
 		this.quantum.loadReason = '';
 		this.kemImpl = res.impl;
 		try { localStorage.setItem(this._pqIntentKey(), '1') } catch (e) { /* ignore */ }
+		// 安全:Phase1-C 任何路径开启后量子都默认强制"仅后量子",杜绝经典副本泄露。
+		// 只有显式 opts.pqOnly===false(UI 取消勾选)才回退,且会被持久化为 '0' 供下次恢复。
+		if (opts.pqOnly === false) {
+			this.quantum.pqOnly = false;
+			try { localStorage.setItem(this._pqIntentKey() + '_only', '0') } catch (e) { /* ignore */ }
+		} else {
+			let explicitOff = false;
+			try { explicitOff = localStorage.getItem(this._pqIntentKey() + '_only') === '0' } catch (e) { /* ignore */ }
+			if (!explicitOff) {
+				this.quantum.pqOnly = true;
+				try { localStorage.setItem(this._pqIntentKey() + '_only', '1') } catch (e) { /* ignore */ }
+			}
+		}
 		// 对已建立的会话就地发起 PQ 协商(保留经典会话,不中断)
 		this.beginPqOnExistingPeers();
 		this.emitQuantum({ phase: 'ready', ok: true });

@@ -531,6 +531,15 @@ export function setupMoreBtnMenu() {
 	});
 }
 
+// 密码输入净化:保留符号与空格(口令熵最大化),仅去掉控制字符与首尾空白
+// Sanitize secret input: keep symbols/spaces (max passphrase entropy), strip only control chars + edge whitespace
+export function sanitizeSecretInput(input) {
+	if (!input) return;
+	input.addEventListener('input', function() {
+		input.value = input.value.replace(/[\u0000-\u001f\u007f]/g, '').replace(/^\s+|\s+$/g, '')
+	})
+}
+
 // Prevent space and special character input
 // 禁止输入空格和特殊字符
 export function preventSpaceInput(input) {
@@ -610,15 +619,15 @@ export function loginFormHandler(modal) {
 export function generateLoginForm(isModal = false) {
 	const idPrefix = isModal ? '-modal' : '';
 	return `		<div class="input-group">
-			<input id="userName${idPrefix}" type="text" autocomplete="username" required minlength="1" maxlength="15" placeholder="">
+			<input id="userName${idPrefix}" type="text" autocomplete="username" required minlength="1" maxlength="32" placeholder="">
 			<label for="userName${idPrefix}" class="floating-label">${t('ui.username', 'Username')}</label>
 		</div>
 		<div class="input-group">
-			<input id="roomName${idPrefix}" type="text" required minlength="1" maxlength="15" placeholder="">
+			<input id="roomName${idPrefix}" type="text" required minlength="1" maxlength="32" placeholder="">
 			<label for="roomName${idPrefix}" class="floating-label">${t('ui.node_name', 'Room Name')}</label>
 		</div>
 		<div class="input-group">
-			<input id="password${idPrefix}" type="password" autocomplete="${isModal ? 'off' : 'current-password'}" minlength="1" maxlength="15" placeholder="">
+			<input id="password${idPrefix}" type="password" autocomplete="${isModal ? 'off' : 'current-password'}" minlength="1" maxlength="64" placeholder="">
 			<label for="password${idPrefix}" class="floating-label">${t('ui.node_password', 'Room Password')} <span class="optional">${t('ui.optional', '(optional)')}</span></label>
 		</div>
 		<button type="submit" class="login-btn">${t('ui.enter', 'ENTER')}</button>
@@ -632,7 +641,8 @@ export function openLoginModal() {
 	modal.querySelector('.login-modal-close').onclick = () => modal.remove();
 	preventSpaceInput(modal.querySelector('#userName-modal'));
 	preventSpaceInput(modal.querySelector('#roomName-modal'));
-	preventSpaceInput(modal.querySelector('#password-modal'));	const form = modal.querySelector('#login-form-modal');
+	// 安全:Phase1-B 密码不再剥符号/空格(原实现严重压低口令熵);仅去控制字符与首尾空白
+	sanitizeSecretInput(modal.querySelector('#password-modal'));	const form = modal.querySelector('#login-form-modal');
 	form.addEventListener('submit', loginFormHandler(modal));
 	autofillRoomPwd('-modal')
 }
@@ -659,7 +669,10 @@ export function autofillRoomPwd(formPrefix = '') {
 	// 安全:P1-14 解码/解包全程包 try(畸形编码如 '%' 不再抛 URIError 打断初始化),并收敛长度/字符集(与表单 maxlength=15 对齐)。
 	const safeDecode = (v) => { try { return typeof v === 'string' ? decodeURIComponent(v) : ''; } catch (e) { return ''; } };
 	const safeDecrypt = (v) => { try { return typeof v === 'string' ? simpleDecrypt(v) : ''; } catch (e) { return ''; } };
-	const clamp = (s) => String(s || '').replace(/[\s\p{P}\p{S}]/gu, '').slice(0, 15);
+	// 安全:Phase1-B 与表单规则一致 —— 房间名严格(去符号/空白,≤32);密码保留符号/空格(仅去控制字符与首尾空白,≤64)。
+	// 必须与输入框规则保持一致,否则分享链接会把强口令剥坏导致进不去房间。
+	const clampRoom = (s) => String(s || '').replace(/[\s\p{P}\p{S}]/gu, '').slice(0, 32);
+	const clampPwd = (s) => String(s || '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/^\s+|\s+$/g, '').slice(0, 64);
 
 	const encryptedRoom = hashParams.get('r');
 	const encryptedPwd = hashParams.get('p');
@@ -668,8 +681,8 @@ export function autofillRoomPwd(formPrefix = '') {
 	let pwdValue = '';
 
 	if (encryptedRoom) {
-		roomValue = clamp(safeDecrypt(safeDecode(encryptedRoom)));
-		if (encryptedPwd) pwdValue = clamp(safeDecrypt(safeDecode(encryptedPwd)));
+		roomValue = clampRoom(safeDecrypt(safeDecode(encryptedRoom)));
+		if (encryptedPwd) pwdValue = clampPwd(safeDecrypt(safeDecode(encryptedPwd)));
 	}
 
 	// Fill in the form fields
@@ -909,10 +922,8 @@ export function openQuantumConfirmModal() {
 		btn.disabled = true;
 		btn.textContent = t('ui.connecting', 'Connecting...');
 		const wantPqOnly = overlay.querySelector('.q-pqonly').checked;
-		const res = await chat.enableQuantum();
-		if (res && res.ok && wantPqOnly) {
-			chat.setPqOnly(true);
-		}
+		// 安全:Phase1-C 勾选意图直接透传;取消勾选=用户显式选择发经典副本(force 由 opts 表达,不再静默)
+		const res = await chat.enableQuantum({ pqOnly: wantPqOnly });
 		close();
 		if (!res || !res.ok) {
 			console.error('[pq] enable failed, reason =', res && res.reason, res);
