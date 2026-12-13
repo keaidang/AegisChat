@@ -1,5 +1,16 @@
 /* AegisChat 登录页品牌区 + 快速开始按钮 */
 
+/* 登录页整体上下左右居中 */
+body.login-page .login-container {
+	min-height: 100vh;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	padding: 24px 16px;
+}
+
 .brand-hero {
 	display: flex;
 	flex-direction: column;
