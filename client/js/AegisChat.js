@@ -375,6 +375,11 @@ class AegisChat {
 						this.logEvent('onMessage-client-secured-callback', error, 'error')
 					}
 				}
+				// 新对端会话建立:若本机已开启 PQ,补发协商;并刷新房间徽章(把该对端计入 total)
+				if (this.quantum.requested && this.kemImpl) {
+					this.beginPq(serverDecrypted.c)
+				}
+				this.emitQuantum()
 				return
 			}			if (!this.channel[serverDecrypted.c].username) {
 				return
@@ -704,13 +709,15 @@ class AegisChat {
 	}
 
 	// 返回本房间量子协商汇总,供 UI 渲染徽章/告警。
+	// total = 所有已建立会话(拿到 username)的对端;pq = 其中已协商激活的。
+	// 这样"房间里有人没开"不会被算成"全部已抗量子"(修复过度声称)。
 	getQuantumStatus(extra) {
-		const peers = Object.values(this.quantum.perPeer);
-		const total = peers.length;
-		let pq = 0, hardened = 0, classical = 0;
-		for (const p of peers) {
-			if (p.suite === SUITE.PQ) pq++;
-			else if (p.suite === SUITE.HARDENED) hardened++;
+		let total = 0, pq = 0, hardened = 0, classical = 0;
+		for (const clientId in this.channel) {
+			const ch = this.channel[clientId];
+			if (!ch || !ch.username) continue; // 仅统计已建立会话的对端
+			total++;
+			if (ch.pqState === 'active') pq++;
 			else classical++;
 		}
 		return Object.assign({
@@ -722,7 +729,7 @@ class AegisChat {
 			hardened,
 			classical,
 			allPq: total > 0 && pq === total,
-			// 只有"已请求 + kemReady + 全员达成 PQ"才允许 UI 显示"已抗量子"
+			// 只有"已请求 + kemReady + 所有已连接对端都达成 PQ"才允许 UI 显示"已抗量子"
 			trulyQuantum: this.quantum.requested && this.quantum.kemReady && total > 0 && pq === total,
 		}, extra || {})
 	}
