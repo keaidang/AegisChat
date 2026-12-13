@@ -33,6 +33,10 @@ const LANGUAGES = {
 			'ui.me': ' (me)',
 			'ui.anonymous': 'Anonymous',
 			'ui.start_private_chat': 'Select for private chat',
+			'ui.quick_or': 'or one-click enter',
+			'ui.quick_public': '⚡ Quick Start (Public)',
+			'ui.quick_encrypted': '🔒 Quick Start (Encrypted)',
+			'ui.link_copied': 'Encrypted room link copied — share it so others can join',
 			// Post-quantum mode
 			'quantum.menu_enable': 'Enable post-quantum encryption',
 			'quantum.menu_disable': 'Disable post-quantum mode',
@@ -216,6 +220,10 @@ const LANGUAGES = {
 			'ui.me': '（我）',
 			'ui.anonymous': '匿名用户',
 			'ui.start_private_chat': '选择用户开始私信',
+			'ui.quick_or': '或一键进入',
+			'ui.quick_public': '⚡ 快速开始（公开）',
+			'ui.quick_encrypted': '🔒 快速开始（加密）',
+			'ui.link_copied': '加密房间链接已复制,发给朋友即可加入',
 			// 后量子模式
 			'quantum.menu_enable': '开启后量子加密',
 			'quantum.menu_disable': '关闭后量子模式',

@@ -77,7 +77,9 @@ import {	renderUserList,       // 渲染用户列表 / Render user list
 	autofillRoomPwd,      // 自动填充房间密码 / Autofill room password
 	generateLoginForm,    // 生成登录表单HTML / Generate login form HTML
 	initLoginForm,        // 初始化登录表单 / Initialize login form
-	initFlipCard          // 初始化翻转卡片功能 / Initialize flip card functionality
+	initFlipCard,         // 初始化翻转卡片功能 / Initialize flip card functionality
+	quickStartPublic,     // 快速开始(公开) / Quick start (public)
+	quickStartEncrypted   // 快速开始(加密) / Quick start (encrypted)
 } from './ui.js';
 
 // 设置全局配置参数
@@ -126,6 +128,11 @@ window.addEventListener('DOMContentLoaded', () => {
 	if (joinBtn) {
 		joinBtn.onclick = openLoginModal; // 点击打开登录窗口 / Click to open login modal
 	}
+	// 快速开始按钮 / Quick start buttons
+	const qsPublic = document.getElementById('qs-public');
+	if (qsPublic) qsPublic.onclick = () => quickStartPublic();
+	const qsEnc = document.getElementById('qs-encrypted');
+	if (qsEnc) qsEnc.onclick = () => quickStartEncrypted();
 	// 阻止用户输入用户名、房间名和密码时输入空格
 	// Prevent space input for username, room name, and password fields
 	preventSpaceInput($id('userName'));

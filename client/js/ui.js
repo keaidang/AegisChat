@@ -151,6 +151,47 @@ function handleShareAction() {
 	copyToClipboard(url, t('action.share_copied', 'Share link copied!'), t('action.copy_url_failed', 'Copy failed, url:'));
 }
 
+// ===== 快速开始 =====
+function randHex(bytes) {
+	const a = crypto.getRandomValues(new Uint8Array(bytes));
+	return Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+}
+// 去易混淆字符的强口令字母表
+function randStrong(len) {
+	const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+	const a = crypto.getRandomValues(new Uint8Array(len));
+	let s = '';
+	for (let i = 0; i < len; i++) s += alphabet[a[i] % alphabet.length];
+	return s;
+}
+function buildShareLink(room, pwd) {
+	const encRoom = simpleEncrypt(room);
+	const encPwd = pwd ? simpleEncrypt(pwd) : '';
+	let url = `${location.origin}${location.pathname}?r=${encodeURIComponent(encRoom)}`;
+	if (encPwd) url += `&p=${encodeURIComponent(encPwd)}`;
+	return url;
+}
+
+// 公开房间:固定房间名,所有点击者进入同一房间;房间空了由 DO 自动回收
+export function quickStartPublic() {
+	const user = '访客-' + randHex(2);
+	if (window.joinRoom) window.joinRoom(user, 'public', '', null, null);
+}
+
+// 加密房间:随机高强度房间名+密码+用户名,自动生成并复制分享链接(仅凭链接可加入)
+export function quickStartEncrypted() {
+	const room = randHex(16);        // 128-bit 随机房间名
+	const pwd = randStrong(24);      // ~143-bit 随机密码
+	const user = '用户-' + randHex(2);
+	if (!window.joinRoom) return;
+	window.joinRoom(user, room, pwd, null, (success) => {
+		if (success) {
+			const link = buildShareLink(room, pwd);
+			copyToClipboard(link, t('ui.link_copied', '加密房间链接已复制,发给朋友即可加入'), t('action.copy_url_failed', 'Copy failed, url:'));
+		}
+	});
+}
+
 // Handle exit action
 // 处理退出操作
 function handleExitAction() {

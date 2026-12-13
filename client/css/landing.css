@@ -1,0 +1,106 @@
+/* AegisChat 登录页品牌区 + 快速开始按钮 */
+
+.brand-hero {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	text-align: center;
+	margin: 0 0 22px;
+	padding: 0 16px;
+}
+.brand-logo {
+	font-size: 40px;
+	line-height: 1;
+	margin-bottom: 6px;
+	filter: drop-shadow(0 4px 10px rgba(48, 168, 247, 0.25));
+}
+.brand-name {
+	margin: 0;
+	font-size: 34px;
+	font-weight: 800;
+	letter-spacing: 0.5px;
+	color: var(--nc-text, #1f2328);
+	background: linear-gradient(90deg, #30a8f7, #7b5cff);
+	-webkit-background-clip: text;
+	background-clip: text;
+	-webkit-text-fill-color: transparent;
+}
+.brand-tagline {
+	margin: 8px 0 0;
+	font-size: 14px;
+	color: var(--nc-text-muted, #57606a);
+}
+.brand-tagline a.brand-pqc {
+	color: #30a8f7;
+	text-decoration: none;
+	font-weight: 600;
+}
+.brand-tagline a.brand-pqc:hover { text-decoration: underline; }
+.brand-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	justify-content: center;
+	margin-top: 12px;
+}
+.brand-chips .chip {
+	font-size: 12px;
+	color: var(--nc-text-muted, #57606a);
+	background: var(--nc-surface-2, #f2f4f7);
+	border: 1px solid var(--nc-border, #e2e5e9);
+	border-radius: 999px;
+	padding: 4px 10px;
+}
+
+/* 快速开始 */
+.quick-start { margin-top: 14px; }
+.qs-divider {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	color: var(--nc-text-faint, #9aa0a6);
+	font-size: 12px;
+	margin: 4px 0 10px;
+}
+.qs-divider::before,
+.qs-divider::after {
+	content: "";
+	flex: 1;
+	height: 1px;
+	background: var(--nc-border, #e5e5e5);
+}
+.qs-row {
+	display: flex;
+	gap: 10px;
+}
+.qs-btn {
+	flex: 1;
+	border: none;
+	border-radius: 12px;
+	padding: 12px 8px;
+	font-size: 14px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
+	color: #fff;
+}
+.qs-btn:hover { transform: translateY(-1px); }
+.qs-btn:active { transform: translateY(0); }
+.qs-public {
+	background: linear-gradient(135deg, #30a8f7, #63b4e9);
+	box-shadow: 0 4px 12px rgba(48, 168, 247, 0.25);
+}
+.qs-enc {
+	background: linear-gradient(135deg, #7b5cff, #a68bff);
+	box-shadow: 0 4px 12px rgba(123, 92, 255, 0.28);
+}
+
+/* 卡片高度放宽,容纳品牌区下方按钮 */
+.flip-card,
+.flip-card-front,
+.flip-card-back { height: 560px; }
+
+@media (max-width: 480px) {
+	.brand-name { font-size: 28px; }
+	.flip-card, .flip-card-front, .flip-card-back { height: 580px; }
+}
