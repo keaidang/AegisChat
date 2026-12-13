@@ -137,12 +137,8 @@ body.login-page .login-container {
 	transform: scale(1.1);
 }
 
-/* 卡片高度放宽,容纳品牌区下方按钮 */
-.flip-card,
-.flip-card-front,
-.flip-card-back { height: 560px; }
+/* 卡片高度保持原版比例(不覆盖 flip-card 高度) */
 
 @media (max-width: 480px) {
 	.brand-name { font-size: 40px; }
-	.flip-card, .flip-card-front, .flip-card-back { height: 580px; }
 }

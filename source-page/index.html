@@ -201,7 +201,8 @@
 	}
 
 	// 极简、XSS 安全的高亮:逐 token 生成 span,绝不 innerHTML 源码
-	var KW = /\b(function|return|if|else|for|while|const|let|var|new|class|extends|import|export|from|async|await|try|catch|finally|throw|typeof|instanceof|null|undefined|true|false|this|super|switch|case|break|continue|default|of|in|do|delete|void|yield)\b/;
+	// 关键字必须锚定行首(^),否则会把后面位置的关键字提前插入并跳过字符 → 乱码
+	var KW = /^(function|return|if|else|for|while|const|let|var|new|class|extends|import|export|from|async|await|try|catch|finally|throw|typeof|instanceof|null|undefined|true|false|this|super|switch|case|break|continue|default|of|in|do|delete|void|yield)\b/;
 	function highlightLine(line, lang) {
 		var frag = document.createDocumentFragment();
 		var i = 0, n = line.length;
