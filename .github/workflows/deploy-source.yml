@@ -40,7 +40,7 @@ jobs:
         run: npm run build
 
       - name: Build source audit page (version = date)
-        run: node scripts/build-source-page.mjs --version "$(date -u +%Y-%m-%d)" --deployed dist --yes
+        run: node scripts/build-source-page.mjs --version "$(date -u +%Y-%m-%d)" --deployed dist/assets
 
       - name: Deploy to Cloudflare Pages
         env:

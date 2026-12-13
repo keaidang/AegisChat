@@ -651,6 +651,11 @@ export function setupTabs() {
 // 从 URL 自动填充房间和密码
 export function autofillRoomPwd(formPrefix = '') {
 	const params = new URLSearchParams(window.location.search);
+	// 安全:P1-14 URLSearchParams.get 已解码一次,这里若再 decodeURIComponent 遇 '%25'/畸形编码会抛 URIError,
+	// 打断整个 DOMContentLoaded 初始化。全部包 try,并统一收敛长度/字符集(与表单 maxlength=15 对齐)。
+	const safeDecode = (v) => { try { return typeof v === 'string' ? decodeURIComponent(v) : ''; } catch (e) { return ''; } };
+	const safeDecrypt = (v) => { try { return typeof v === 'string' ? simpleDecrypt(v) : ''; } catch (e) { return ''; } };
+	const clamp = (s) => String(s || '').replace(/[\s\p{P}\p{S}]/gu, '').slice(0, 15);
 	
 	// Check for new encrypted format first
 	const encryptedRoom = params.get('r');
@@ -666,15 +671,15 @@ export function autofillRoomPwd(formPrefix = '') {
 	
 	if (encryptedRoom) {
 		// New encrypted format
-		roomValue = simpleDecrypt(decodeURIComponent(encryptedRoom));
+		roomValue = clamp(safeDecrypt(safeDecode(encryptedRoom)));
 		if (encryptedPwd) {
-			pwdValue = simpleDecrypt(decodeURIComponent(encryptedPwd));
+			pwdValue = clamp(safeDecrypt(safeDecode(encryptedPwd)));
 		}
 	} else if (plaintextRoom) {
 		// Old plaintext format - show security warning
-		roomValue = decodeURIComponent(plaintextRoom);
+		roomValue = clamp(safeDecode(plaintextRoom));
 		if (plaintextPwd) {
-			pwdValue = decodeURIComponent(plaintextPwd);
+			pwdValue = clamp(safeDecode(plaintextPwd));
 		}
 		isPlaintext = true;
 		

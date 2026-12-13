@@ -58,8 +58,11 @@ const HARD_DENY_PATTERNS = [
 	/(^|\/)dist-source\//,
 	/(^|\/)\.DS_Store$/
 ];
-// 敏感词扫描
-const SECRET_REGEX = /(api[_-]?key|secret|passwd|password|token|-----BEGIN|access[_-]?key|private[_-]?key|account[_-]?id)/i;
+// 敏感字样扫描(软提示:命中不阻断构建,只警告)
+const SECRET_REGEX = /(api[_-]?key|secret|passwd|password|token|access[_-]?key|private[_-]?key|account[_-]?id)/i;
+// 安全:P1-15 高置信度真实密钥材料(硬阻断)——私钥块 / 云访问令牌 / GitHub token / Slack token。
+// 这些一旦出现在源码里几乎必为泄露,默认直接中止构建(自动化路径不再靠 --yes 绕过)。
+const HARD_SECRET_REGEX = /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|xox[baprs]-[0-9A-Za-z-]{10,}/;
 
 // ---------- glob 匹配 ----------
 function globToRegex(glob) {
@@ -84,9 +87,16 @@ function isHardDenied(rel) {
 
 // ---------- 遍历 ----------
 function walk(dir, base, acc) {
+	const realBase = fs.realpathSync(base);
 	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
 		const abs = path.join(dir, entry.name);
 		const rel = path.relative(base, abs).split(path.sep).join('/');
+		// 安全:P1-16 符号链接既非 isFile 亦非 isDirectory,却会被后续 readFileSync 跟随,
+		// 可把仓库外文件(如 ../../.env)以无害文件名打包发布。直接跳过,并校验真实路径未越界。
+		if (entry.isSymbolicLink()) { warnings.push('跳过符号链接: ' + rel); continue; }
+		let real;
+		try { real = fs.realpathSync(abs); } catch (e) { continue; }
+		if (real !== realBase && !real.startsWith(realBase + path.sep)) { warnings.push('跳过越界路径: ' + rel); continue; }
 		if (entry.isDirectory()) {
 			if (isHardDenied(rel + '/')) continue;
 			walk(abs, base, acc);
@@ -109,12 +119,13 @@ function isBinary(rel) { const e = rel.split('.').pop().toLowerCase(); return BI
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 // ---------- 收集 ----------
+const warnings = [];   // 需在 walk() 首次调用前声明(walk 会向其 push)
 const all = [];
 walk(ROOT, ROOT, all);
 
 const selected = [];
-const warnings = [];
 const skipped = [];
+const hardSecrets = [];
 for (const f of all) {
 	if (isHardDenied(f.rel)) continue;
 	if (!matchesAny(f.rel, config.include)) continue;
@@ -125,17 +136,17 @@ for (const f of all) {
 	try { buf = fs.readFileSync(f.abs); } catch (e) { warnings.push('读取失败: ' + f.rel); continue; }
 	if (!isBinary(f.rel)) {
 		const text = buf.toString('utf8');
-		if (SECRET_REGEX.test(text)) warnings.push('⚠ 疑似敏感内容(需人工确认): ' + f.rel);
+		if (HARD_SECRET_REGEX.test(text)) { hardSecrets.push(f.rel); }          // 硬阻断候选
+		else if (SECRET_REGEX.test(text)) { warnings.push('ℹ 含敏感字样(仅提示,不阻断): ' + f.rel); }
 	}
 	selected.push({ abs: f.abs, rel: f.rel, buf, size: st.size, sha: sha256(buf), language: langOf(f.rel), binary: isBinary(f.rel) });
 }
 selected.sort((a, b) => a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0);
 
-// ---------- 敏感词需人工确认 ----------
-const secretHits = warnings.filter(w => w.includes('疑似敏感'));
-if (secretHits.length && !args.yes) {
-	console.error('\n发现疑似敏感内容的文件,已中止。请人工确认后加 --yes 重试,或把它们加入 exclude:\n');
-	secretHits.forEach(w => console.error('  ' + w));
+// ---------- 真实密钥材料硬阻断(安全:P1-15) ----------
+if (hardSecrets.length && !args.yes) {
+	console.error('\n检测到疑似真实密钥材料(私钥/令牌),已中止构建——绝不能发布到 /source/。请移除后重试:\n');
+	hardSecrets.forEach(r => console.error('  ' + r));
 	process.exit(1);
 }
 

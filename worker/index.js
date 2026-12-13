@@ -1,5 +1,24 @@
 import { generateClientId, encryptMessage, decryptMessage, logEvent, isString, isObject, getTime } from './utils.js';
 
+// 安全:P1-5 统一安全响应头。script/style 暂留 'unsafe-inline'(index.html 首屏内联脚本 +
+// 少量内联 onclick/style),已阻断远程脚本、object 嵌入、frame 劫持;待 P2-26 内联治理后再收紧。
+const SECURITY_HEADERS = {
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+    "img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; " +
+    "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'geolocation=(), microphone=(), camera=(), interest-cohort=()',
+  'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload'
+};
+function withSecurityHeaders(res) {
+  const h = new Headers(res.headers);
+  for (const k in SECURITY_HEADERS) h.set(k, SECURITY_HEADERS[k]);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -7,6 +26,13 @@ export default {
     // 处理WebSocket请求
     const upgradeHeader = request.headers.get('Upgrade');
     if (upgradeHeader && upgradeHeader === 'websocket') {
+      // 安全:P1-4 CSWSH 防护 —— 浏览器跨站来源禁止驱动中继;原生客户端(无 Origin)放行。
+      const origin = request.headers.get('Origin');
+      if (origin) {
+        let originHost = '';
+        try { originHost = new URL(origin).host; } catch (e) { return new Response('Bad origin', { status: 400 }); }
+        if (originHost !== url.host) return new Response('Forbidden origin', { status: 403 });
+      }
       const id = env.CHAT_ROOM.idFromName('chat-room');
       const stub = env.CHAT_ROOM.get(id);
       return stub.fetch(request);
@@ -14,12 +40,12 @@ export default {
 
     // 处理API请求
     if (url.pathname.startsWith('/api/')) {
-      // ...API 逻辑...
-      return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } });
+      // 安全:P2-15 无鉴权占位处理器易被误用/遮蔽静态资源,统一返回 404。
+      return new Response('Not Found', { status: 404, headers: { 'Content-Type': 'text/plain', 'X-Content-Type-Options': 'nosniff' } });
     }
 
     // 其余全部交给 ASSETS 处理（自动支持 hash 文件名和 SPA fallback）
-    return env.ASSETS.fetch(request);
+    return withSecurityHeaders(await env.ASSETS.fetch(request));
   }
 };
 
