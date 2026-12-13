@@ -79,7 +79,8 @@ import {	renderUserList,       // 渲染用户列表 / Render user list
 	initLoginForm,        // 初始化登录表单 / Initialize login form
 	initFlipCard,         // 初始化翻转卡片功能 / Initialize flip card functionality
 	quickStartPublic,     // 快速开始(公开) / Quick start (public)
-	quickStartEncrypted   // 快速开始(加密) / Quick start (encrypted)
+	quickStartEncrypted,  // 快速开始(加密) / Quick start (encrypted)
+	openAppointmentModal  // 预约房间 / Appointment
 } from './ui.js';
 
 // 设置全局配置参数
@@ -134,6 +135,8 @@ window.addEventListener('DOMContentLoaded', () => {
 	if (qsPublic) qsPublic.onclick = () => quickStartPublic();
 	const qsEnc = document.getElementById('qs-encrypted');
 	if (qsEnc) qsEnc.onclick = () => quickStartEncrypted();
+	const qsAppt = document.getElementById('qs-appointment');
+	if (qsAppt) qsAppt.onclick = () => openAppointmentModal();
 	// 页脚源码链接可配置 / configurable source-audit link
 	const srcLink = document.getElementById('source-link');
 	if (srcLink && window.config && window.config.sourceUrl) srcLink.href = window.config.sourceUrl;

@@ -42,6 +42,7 @@
     "emoji-picker-element": "^1.26.3",
     "fflate": "^0.8.2",
     "js-chacha20": "^1.1.0",
-    "js-sha256": "^0.11.0"
+    "js-sha256": "^0.11.0",
+    "qrcode": "^1.5.4"
   }
 }

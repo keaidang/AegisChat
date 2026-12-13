@@ -192,6 +192,85 @@ export function quickStartEncrypted() {
 	});
 }
 
+// ===== 📅 预约房间(生成加密房间链接的二维码,不进入房间) =====
+function downloadAppointment(dataUrl, link, time) {
+	try {
+		const a = document.createElement('a');
+		a.href = dataUrl; a.download = 'aegischat-appointment.png';
+		document.body.appendChild(a); a.click(); a.remove();
+		const txt = 'AegisChat 预约房间\n预约时间: ' + (time ? time.replace('T', ' ') : '未设置') + '\n加入链接(扫码或打开即进入同一房间):\n' + link + '\n';
+		const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+		const b = document.createElement('a');
+		b.href = URL.createObjectURL(blob); b.download = 'aegischat-appointment.txt';
+		document.body.appendChild(b); b.click(); b.remove();
+		setTimeout(() => URL.revokeObjectURL(b.href), 2000);
+	} catch (e) { console.error('[appt] save failed', e); }
+}
+
+function printAppointment(overlay) {
+	const img = overlay.querySelector('#appt-qr');
+	const link = overlay.querySelector('#appt-link').textContent;
+	const time = overlay.querySelector('#appt-timelabel').textContent;
+	const w = window.open('', '_blank', 'width=440,height=600');
+	if (!w) return;
+	const d = w.document;
+	d.title = 'AegisChat 预约';
+	const wrap = d.createElement('div'); wrap.setAttribute('style', 'font-family:system-ui;text-align:center;padding:28px;color:#111');
+	const h = d.createElement('h2'); h.textContent = '📅 AegisChat 预约房间'; wrap.appendChild(h);
+	const tEl = d.createElement('p'); tEl.setAttribute('style', 'font-size:15px'); tEl.textContent = time; wrap.appendChild(tEl);
+	const im = d.createElement('img'); im.src = img.src; im.setAttribute('style', 'width:250px;height:250px;margin:8px auto;'); wrap.appendChild(im);
+	const l = d.createElement('p'); l.setAttribute('style', 'font-size:11px;word-break:break-all;color:#555'); l.textContent = link; wrap.appendChild(l);
+	const tip = d.createElement('p'); tip.setAttribute('style', 'font-size:12px;color:#777'); tip.textContent = '扫码或打开链接进入房间(端到端加密)'; wrap.appendChild(tip);
+	d.body.appendChild(wrap);
+	w.onload = () => { try { w.focus(); w.print(); } catch (e) {} };
+}
+
+export function openAppointmentModal() {
+	const { overlay, close } = modalShell(`
+		<h1 class="q-modal-head">📅 预约房间</h1>
+		<p class="q-body">生成一个加密房间的加入二维码:到点让朋友扫码即可进入同一房间。仅作约定,不限制房间本身。</p>
+		<label class="appt-label">预约时间(可留空)</label>
+		<input type="datetime-local" class="appt-time" id="appt-time">
+		<div class="q-modal-actions">
+			<button class="q-cancel q-btn q-btn-ghost">${t('quantum.cancel', 'Cancel')}</button>
+			<button class="q-gen q-btn q-btn-primary">生成预约二维码</button>
+		</div>
+		<div class="appt-result" id="appt-result" style="display:none;">
+			<img class="appt-qr" id="appt-qr" alt="预约二维码">
+			<div class="appt-time-label" id="appt-timelabel"></div>
+			<div class="appt-link mono" id="appt-link"></div>
+			<div class="q-modal-actions">
+				<button class="q-copy q-btn q-btn-ghost">复制链接</button>
+				<button class="q-save q-btn q-btn-ghost">保存到本地</button>
+				<button class="q-print q-btn q-btn-primary">打印</button>
+			</div>
+		</div>
+	`);
+	overlay.querySelector('.q-cancel').onclick = close;
+	overlay.querySelector('.q-gen').onclick = async () => {
+		const btn = overlay.querySelector('.q-gen');
+		btn.disabled = true; btn.textContent = '生成中…';
+		try {
+			const room = randHex(16);
+			const pwd = randStrong(24);
+			const link = buildShareLink(room, pwd);
+			const timeVal = (overlay.querySelector('#appt-time').value || '').trim();
+			const QR = (await import('qrcode')).default;
+			const dataUrl = await QR.toDataURL(link, { width: 240, margin: 2, errorCorrectionLevel: 'M' });
+			overlay.querySelector('#appt-qr').src = dataUrl;
+			overlay.querySelector('#appt-link').textContent = link;
+			overlay.querySelector('#appt-timelabel').textContent = '预约时间: ' + (timeVal ? timeVal.replace('T', ' ') : '未设置');
+			overlay.querySelector('#appt-result').style.display = '';
+			overlay.querySelector('.q-copy').onclick = () => copyToClipboard(link, t('action.share_copied', 'Link copied'), t('action.copy_url_failed', 'Copy failed, url:'));
+			overlay.querySelector('.q-save').onclick = () => downloadAppointment(dataUrl, link, timeVal);
+			overlay.querySelector('.q-print').onclick = () => printAppointment(overlay);
+		} catch (e) {
+			console.error('[appt] generate failed', e);
+			btn.disabled = false; btn.textContent = '生成预约二维码';
+		}
+	};
+}
+
 // Handle exit action
 // 处理退出操作
 function handleExitAction() {

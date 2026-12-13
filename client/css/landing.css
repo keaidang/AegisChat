@@ -105,6 +105,12 @@ body.login-page .login-container {
 	background: linear-gradient(135deg, #7b5cff, #a68bff);
 	box-shadow: 0 4px 12px rgba(123, 92, 255, 0.28);
 }
+.qs-appt {
+	width: 100%;
+	margin-top: 10px;
+	background: linear-gradient(135deg, #12b886, #38d9a9);
+	box-shadow: 0 4px 12px rgba(18, 184, 134, 0.28);
+}
 
 /* 卡片高度放宽,容纳品牌区下方按钮 */
 .flip-card,

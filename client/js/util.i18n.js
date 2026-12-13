@@ -36,6 +36,7 @@ const LANGUAGES = {
 			'ui.quick_or': 'or one-click enter',
 			'ui.quick_public': '⚡ Quick Start (Public)',
 			'ui.quick_encrypted': '🔒 Quick Start (Encrypted)',
+			'ui.quick_appointment': '📅 Book a Room (QR)',
 			'ui.link_copied': 'Encrypted room link copied — share it so others can join',
 			// Post-quantum mode
 			'quantum.menu_enable': 'Enable post-quantum encryption',
@@ -223,6 +224,7 @@ const LANGUAGES = {
 			'ui.quick_or': '或一键进入',
 			'ui.quick_public': '⚡ 快速开始（公开）',
 			'ui.quick_encrypted': '🔒 快速开始（加密）',
+			'ui.quick_appointment': '📅 预约房间（生成二维码）',
 			'ui.link_copied': '加密房间链接已复制,发给朋友即可加入',
 			// 后量子模式
 			'quantum.menu_enable': '开启后量子加密',
