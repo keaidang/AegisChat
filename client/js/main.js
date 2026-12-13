@@ -209,13 +209,7 @@ window.addEventListener('DOMContentLoaded', () => {
 							t: 'image_private',
 							d: messageContent
 						};
-						const encryptedClientMessage = rd.chat.encryptClientMessage(clientMessagePayload, targetClient.shared);
-						const serverRelayPayload = {
-							a: 'c',
-							p: encryptedClientMessage,
-							c: rd.privateChatTargetId
-						};
-						const encryptedMessageForServer = rd.chat.encryptServerMessage(serverRelayPayload, rd.chat.serverShared);						rd.chat.sendMessage(encryptedMessageForServer);
+						rd.chat.sendPrivateTo(rd.privateChatTargetId, clientMessagePayload);
 						addMsg(messageContent, false, 'image_private');
 					} else {
 						addSystemMsg(`${t('system.private_message_failed', 'Cannot send private message to')} ${rd.privateChatTargetName}. ${t('system.user_not_connected', 'User might not be fully connected.')}`)
@@ -241,14 +235,8 @@ window.addEventListener('DOMContentLoaded', () => {
 							t: 'text_private',
 							d: text
 						};
-						const encryptedClientMessage = rd.chat.encryptClientMessage(clientMessagePayload, targetClient.shared);
-						const serverRelayPayload = {
-							a: 'c',
-							p: encryptedClientMessage,
-							c: rd.privateChatTargetId
-						};
-						const encryptedMessageForServer = rd.chat.encryptServerMessage(serverRelayPayload, rd.chat.serverShared);
-						rd.chat.sendMessage(encryptedMessageForServer);					addMsg(text, false, 'text_private');
+						rd.chat.sendPrivateTo(rd.privateChatTargetId, clientMessagePayload);
+						addMsg(text, false, 'text_private');
 					} else {
 						addSystemMsg(`${t('system.private_message_failed', 'Cannot send private message to')} ${rd.privateChatTargetName}. ${t('system.user_not_connected', 'User might not be fully connected.')}`)
 					}
@@ -297,14 +285,7 @@ window.addEventListener('DOMContentLoaded', () => {
 							t: msgWithUser.type + '_private',
 							d: msgWithUser
 						};
-						const encryptedClientMessage = rd.chat.encryptClientMessage(clientMessagePayload, targetClient.shared);
-						const serverRelayPayload = {
-							a: 'c',
-							p: encryptedClientMessage,
-							c: rd.privateChatTargetId
-						};
-						const encryptedMessageForServer = rd.chat.encryptServerMessage(serverRelayPayload, rd.chat.serverShared);
-						rd.chat.sendMessage(encryptedMessageForServer);
+						rd.chat.sendPrivateTo(rd.privateChatTargetId, clientMessagePayload);
 						
 						// 添加到自己的聊天记录
 						if (msgWithUser.type === 'file_start') {

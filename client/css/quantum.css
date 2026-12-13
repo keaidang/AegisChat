@@ -1,5 +1,5 @@
 /* AegisChat post-quantum UI — theme-aware (light + dark via --nc-* vars)
-   抗量子界面样式:同时适配浅色/暗色,复用 dark.css 的 --nc-* 变量。
+   后量子界面样式:同时适配浅色/暗色,复用 dark.css 的 --nc-* 变量。
    必须在 dark.css 之后加载。 */
 
 .quantum-ctrl {
@@ -112,6 +112,23 @@
 	color: var(--nc-text, #333);
 	font-weight: 600;
 }
+.q-check {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	font-size: 13px;
+	line-height: 1.55;
+	color: var(--nc-text-muted, #555);
+	background: var(--nc-surface-2, #f2f4f7);
+	border: 1px solid var(--nc-border, #e2e5e9);
+	border-radius: 8px;
+	padding: 10px 12px;
+	margin: 4px 0 14px;
+	cursor: pointer;
+	text-align: left;
+}
+.q-check input { margin-top: 2px; flex: 0 0 auto; }
+.q-check b { color: var(--nc-text, #333); }
 .q-modal-actions {
 	display: flex;
 	gap: 10px;

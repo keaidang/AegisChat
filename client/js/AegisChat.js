@@ -1,4 +1,4 @@
-﻿// AegisChat core cryptographic client for secure chat
+// AegisChat core cryptographic client for secure chat
 // AegisChat 安全聊天的核心加密客户端
 
 import {
@@ -59,13 +59,14 @@ class AegisChat {
 		};
 		// ---- 后量子模式状态(默认全关 → 与现有经典行为逐字节一致,零回归) ----
 		this.quantum = {
-			requested: false,        // 用户是否已开启量子模式
+			requested: false,        // 用户是否已开启后量子模式
+			pqOnly: false,           // 房间级"仅后量子":开启后消息只发给已协商 PQC 的对端,其余显示占位提示
 			kemReady: false,         // liboqs-wasm 是否已加载就绪
-			loadReason: '',          // 未就绪原因(用于如实上报,绝不谎称已抗量子)
+			loadReason: '',          // 未就绪原因(用于如实上报,绝不谎称已后量子)
 			generation: 0,           // 重协商代号,防旧握手被重放"降级"
 			perPeer: {},             // clientId -> { suite, floor }
 		};
-		// 真实 ML-KEM 实例(开启抗量子且模块就绪时填充)
+		// 真实 ML-KEM 实例(开启后量子且模块就绪时填充)
 		this.kemImpl = null;
 		this.SERVER_KEY_STORAGE = 'nodecrypt_server_key';
 		try {
@@ -314,7 +315,7 @@ class AegisChat {
 					this.logEvent('onMessage-client-list-callback', error, 'error')
 				}
 			}
-			// 成员加入/退出后重算抗量子统计(否则徽章停在旧人数)
+			// 成员加入/退出后重算后量子统计(否则徽章停在旧人数)
 			this.emitQuantum()
 			return
 		}
@@ -348,7 +349,7 @@ class AegisChat {
 					}, this.channel[serverDecrypted.c].shared),
 					c: serverDecrypted.c
 				}, this.serverShared))
-				// 若本机已开启抗量子且模块就绪,则在该会话建立后发起 PQ 协商
+				// 若本机已开启后量子且模块就绪,则在该会话建立后发起 PQ 协商
 				if (this.quantum.requested && this.kemImpl) {
 					this.beginPq(serverDecrypted.c)
 				}
@@ -541,11 +542,12 @@ class AegisChat {
 				let payloads = {};
 				for (const clientId in this.channel) {
 					if (this.channel[clientId].shared && this.channel[clientId].username) {
-						payloads[clientId] = this.encryptClientMessage({
-							a: 'm',
-							t: type,
-							d: data
-						}, this.channel[clientId].shared);
+						// 房间级"仅后量子":未协商 PQC 的对端只收到占位标记,真实内容不发经典副本
+						const locked = this.quantum.pqOnly && !this.peerIsPq(clientId);
+						payloads[clientId] = this.encryptClientMessage(
+							locked ? { a: 'm', t: 'pq_locked', d: {} } : { a: 'm', t: type, d: data },
+							this.channel[clientId].shared
+						);
 						if (payloads[clientId].length === 0) {
 							return (false)
 						}
@@ -569,7 +571,21 @@ class AegisChat {
 		return (false)
 	}
 
-	// Encrypt a message for the server
+	// 私聊发送:遵守"仅后量子"。未协商 PQC 的目标只收到占位标记,不发真实经典副本。
+	sendPrivateTo(clientId, obj) {
+		const ch = this.channel[clientId];
+		if (!ch || !ch.shared || !this.serverShared) return false;
+		const locked = this.quantum.pqOnly && !this.peerIsPq(clientId);
+		const payload = locked ? { a: 'm', t: 'pq_locked', d: {} } : obj;
+		const relay = this.encryptServerMessage({
+			a: 'c',
+			p: this.encryptClientMessage(payload, ch.shared),
+			c: clientId
+		}, this.serverShared);
+		if (!this.isOpen() || relay.length === 0) return false;
+		this.connection.send(relay);
+		return true;
+	}
 	// 加密发送给服务器的消息
 	encryptServerMessage(message, key) {
 		let encrypted = '';
@@ -676,7 +692,7 @@ class AegisChat {
 	// ===== 后量子模式 API =====
 	// 设计要点:
 	//  - enableQuantum():用户确认"开启量子加密"后调用。真正 ML-KEM 握手依赖 liboqs-wasm;
-	//    若模块未就绪,如实返回 { ok:false } 并保持经典,UI 不得亮"已抗量子"。
+	//    若模块未就绪,如实返回 { ok:false } 并保持经典,UI 不得亮"已后量子"。
 	//  - disableQuantum():遵循"只能升级不能降级"铁律,除非 force=true(本地显式授权)。
 	//  - renegotiateAll():开启/套件变化时对全员重新两两握手(in-place,不刷新页面)。
 
@@ -690,13 +706,16 @@ class AegisChat {
 		}
 	}
 
-	// 房间级 PQ 意图持久化:同一用户再进同一房间自动恢复抗量子
+	// 房间级 PQ 意图持久化:同一用户再进同一房间自动恢复后量子
 	_pqIntentKey() {
 		return 'nodecrypt_pq_' + ((this.credentials && this.credentials.channel) || '')
 	}
 
 	_restoreQuantumIntent() {
 		try {
+			if (localStorage.getItem(this._pqIntentKey() + '_only') === '1') {
+				this.quantum.pqOnly = true;
+			}
 			if (localStorage.getItem(this._pqIntentKey()) === '1') {
 				this.quantum.requested = true;
 				ensureKem().then((res) => {
@@ -713,9 +732,26 @@ class AegisChat {
 		}
 	}
 
+	// 某对端是否已协商成后量子密钥
+	peerIsPq(clientId) {
+		const ch = this.channel[clientId];
+		return !!(ch && ch.pqState === 'active');
+	}
+
+	// 房间级"仅后量子"开关:开启后本端消息只发给已协商 PQC 的对端,其余显示占位提示(消除经典副本泄露)
+	setPqOnly(on) {
+		this.quantum.pqOnly = !!on;
+		try {
+			if (on) { localStorage.setItem(this._pqIntentKey() + '_only', '1') }
+			else { localStorage.removeItem(this._pqIntentKey() + '_only') }
+		} catch (e) { /* ignore */ }
+		this.emitQuantum({ phase: 'pqonly' });
+		return { ok: true, pqOnly: this.quantum.pqOnly }
+	}
+
 	// 返回本房间量子协商汇总,供 UI 渲染徽章/告警。
 	// total = 所有已建立会话(拿到 username)的对端;pq = 其中已协商激活的。
-	// 这样"房间里有人没开"不会被算成"全部已抗量子"(修复过度声称)。
+	// 这样"房间里有人没开"不会被算成"全部已后量子"(修复过度声称)。
 	getQuantumStatus(extra) {
 		let total = 0, pq = 0, hardened = 0, classical = 0;
 		for (const clientId in this.channel) {
@@ -734,7 +770,7 @@ class AegisChat {
 			hardened,
 			classical,
 			allPq: total > 0 && pq === total,
-			// 只有"已请求 + kemReady + 所有已连接对端都达成 PQ"才允许 UI 显示"已抗量子"
+			// 只有"已请求 + kemReady + 所有已连接对端都达成 PQ"才允许 UI 显示"已后量子"
 			trulyQuantum: this.quantum.requested && this.quantum.kemReady && total > 0 && pq === total,
 		}, extra || {})
 	}
@@ -924,7 +960,7 @@ class AegisChat {
 	async handlePqMessage(clientId, msg) {
 		const ch = this.channel[clientId];
 		if (!ch) return;
-		// 本机未开启抗量子:若对端请求 PQ,提示用户可升级(每对端一次),不谎报、不自动开
+		// 本机未开启后量子:若对端请求 PQ,提示用户可升级(每对端一次),不谎报、不自动开
 		if (!this.kemImpl) {
 			if (msg.a === 'pq' && !ch._pqReqNotified) {
 				ch._pqReqNotified = true;
@@ -973,7 +1009,7 @@ class AegisChat {
 					this.emitQuantum()
 				}
 			} else if (msg.a === 'pqoff') {
-				// 对端降级:本端同步回退到经典密钥,保持两端一致(避免一端抗量子一端经典导致失联/徽章失真)
+				// 对端降级:本端同步回退到经典密钥,保持两端一致(避免一端后量子一端经典导致失联/徽章失真)
 				if (ch.xssHex) {
 					ch.shared = Buffer.from(this.xorHex(ch.xssHex, this.credentials.password), 'hex');
 				}

@@ -250,6 +250,23 @@ export function handleClientMessage(idx, msg) {
 
 	let msgType = msg.type || 'text';
 
+	// 房间级"仅后量子":未升级者收到占位标记,渲染为"锁"提示气泡(不显示真实内容)
+	if (msgType === 'pq_locked') {
+		let realUserName = msg.userName;
+		if (!realUserName && msg.clientId && newRd.userMap[msg.clientId]) {
+			realUserName = newRd.userMap[msg.clientId].userName || newRd.userMap[msg.clientId].username || newRd.userMap[msg.clientId].name;
+		}
+		const lockText = t('quantum.locked_placeholder', '🔒 这是一条后量子加密(PQC)消息,升级到后量子协议后可查看。');
+		newRd.messages.push({ type: 'other', text: lockText, userName: realUserName, avatar: realUserName, msgType: 'text', timestamp: Date.now() });
+		if (activeRoomIndex === idx && window.addOtherMsg) {
+			window.addOtherMsg(lockText, realUserName, realUserName, false, 'text');
+		} else {
+			newRd.unreadCount = (newRd.unreadCount || 0) + 1;
+			renderRooms(activeRoomIndex);
+		}
+		return;
+	}
+
 	// Handle file messages
 	if (msgType.startsWith('file_')) {
 		// Part 1: Update message history and send notifications (for 'file_start' type)
@@ -344,14 +361,14 @@ export function handleClientMessage(idx, msg) {
 }
 
 // Handle a peer requesting post-quantum mode (local user hasn't enabled)
-// 处理对端请求开启抗量子(本机尚未开启)——提示用户可升级
+// 处理对端请求开启后量子(本机尚未开启)——提示用户可升级
 export function handlePeerPqRequest(idx, clientId) {
 	const rd = roomsData[idx];
 	if (!rd) return;
 	if (activeRoomIndex !== idx) return;
 	const user = rd.userMap && rd.userMap[clientId];
 	const name = user ? (user.userName || user.username || user.name || t('ui.anonymous', 'Anonymous')) : t('ui.anonymous', 'Anonymous');
-	const msg = t('quantum.peer_request', '{name} 正在请求抗量子模式,你可点击右上角 🛡 开启升级。').replace('{name}', name);
+	const msg = t('quantum.peer_request', '{name} 正在请求后量子模式,你可点击右上角 🛡 开启升级。').replace('{name}', name);
 	rd.messages.push({ type: 'system', text: msg });
 	window.addSystemMsg && window.addSystemMsg(msg);
 }

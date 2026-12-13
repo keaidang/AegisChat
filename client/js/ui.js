@@ -752,16 +752,17 @@ export function openQuantumConfirmModal() {
 		return;
 	}
 	const { overlay, close } = modalShell(`
-		<h1 class="q-modal-head">🛡 开启抗量子加密?</h1>
-		<p class="q-body">把本房间切换为抗量子密钥协商(X25519 + ML-KEM-768 混合)。</p>
+		<h1 class="q-modal-head">🛡 开启后量子加密?</h1>
+		<p class="q-body">把本房间切换为后量子密钥协商(X25519 + ML-KEM-768 混合)。</p>
 		<div class="q-info">
 			<div class="q-info-row"><span class="ic">🔄</span><span><b>需全员重新协商</b>:每对会话就地重派密钥,不刷新页面;切换前的历史消息不追溯保护。</span></div>
 			<div class="q-info-row"><span class="ic">📥</span><span><b>开启的开销</b>:首次下载约 0.6–1MB 模块;握手公钥变大(约 30×);握手多花几毫秒 CPU。</span></div>
-			<div class="q-info-row"><span class="ic">⚠️</span><span><b>兼容性</b>:旧版客户端无法协商,会被标记为“未就绪”,房间不会谎称已抗量子。</span></div>
+			<div class="q-info-row"><span class="ic">⚠️</span><span><b>兼容性</b>:旧版客户端无法协商,会被标记为“未就绪”,房间不会谎称已后量子。</span></div>
 			<div class="q-info-row"><span class="ic">🔒</span><span><b>不可静默降级</b>:开启后服务器无法退回经典;关闭需本地确认。</span></div>
 		</div>
+		<label class="q-check"><input type="checkbox" class="q-pqonly"><span><b>仅后量子(PQC-only)</b>:本房间消息只发给已协商后量子的成员,未升级者只显示提示——杜绝经典副本泄露,群聊才真正抗 HNDL。</span></label>
 		<div style="margin-bottom:6px;">
-			<a href="#" class="q-explain q-link">什么是抗量子加密?</a>
+			<a href="#" class="q-explain q-link">什么是后量子加密(PQC)?</a>
 		</div>
 		<div class="q-modal-actions">
 			<button class="q-cancel q-btn q-btn-ghost">取消</button>
@@ -774,7 +775,11 @@ export function openQuantumConfirmModal() {
 		const btn = overlay.querySelector('.q-ok');
 		btn.disabled = true;
 		btn.textContent = t('ui.connecting', 'Connecting...');
+		const wantPqOnly = overlay.querySelector('.q-pqonly').checked;
 		const res = await chat.enableQuantum();
+		if (res && res.ok && wantPqOnly) {
+			chat.setPqOnly(true);
+		}
 		close();
 		if (!res || !res.ok) {
 			console.error('[pq] enable failed, reason =', res && res.reason, res);
@@ -784,7 +789,7 @@ export function openQuantumConfirmModal() {
 	};
 }
 
-// 抗量子加密介绍:从确认框"什么是抗量子加密?"点击进入。
+// 后量子加密介绍:从确认框"什么是后量子加密?"点击进入。
 export function openPqExplainModal() {
 	const section = (title, body) => `
 		<div style="margin-bottom:14px;">

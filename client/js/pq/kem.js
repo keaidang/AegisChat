@@ -8,7 +8,7 @@
 //
 // 下一步(独立验证后再合并):安装并接入 liboqs-wasm,实现 ML-KEM-768 的
 // generateKeyPair / encapsulate / decapsulate,并导出 sizes 供协商与 UI 显示。
-// 在此之前本模块返回 null → AegisChat 会如实报告"PQ 未就绪",绝不谎称已抗量子。
+// 在此之前本模块返回 null → AegisChat 会如实报告"PQ 未就绪",绝不谎称已后量子。
 
 // 预期算法:hybrid = X25519(经典兜底) + ML-KEM-768(量子)
 export const PQ_ALG = {
@@ -34,7 +34,7 @@ export async function ensureKem() {
 		const mod = await import('./vendor-mlkem.mjs');
 		if (mod && mod.kem) {
 			// 运行时自检:真正跑一次 ML-KEM 回环。wasm 加载失败/结果不符 → 如实报未就绪,
-			// 绝不谎称"已抗量子"(避免浏览器里 wasm 404 却被标记为可用)。
+			// 绝不谎称"已后量子"(避免浏览器里 wasm 404 却被标记为可用)。
 			try {
 				const kp = await mod.kem.generateKeyPair();
 				const enc = await mod.kem.encapsulate(kp.publicKey);
