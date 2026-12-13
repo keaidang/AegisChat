@@ -201,9 +201,12 @@ export class ChatRoom {  constructor(state, env) {
     // Send RSA public key
     try {
       logEvent('sending-public-key', clientId, 'debug');
+      // 安全:Phase3-2 附带 self=本连接的 clientId,让客户端知道自己的 id(原先服务端在成员
+      // 列表里把自己剔除,客户端永远看不到自己,也无法判断"这条是发给我的")。
       this.sendMessage(connection, JSON.stringify({
         type: 'server-key',
-        key: this.keyPair.rsaPublic
+        key: this.keyPair.rsaPublic,
+        self: clientId
       }));
     } catch (error) {
       logEvent('sending-public-key', error, 'error');
@@ -330,21 +333,8 @@ export class ChatRoom {  constructor(state, env) {
         if (members.length === 0) {
           delete(this.channels[channel]);
         } else {
-          try {
-            for (const member of members) {
-              const client = this.clients[member];              if (this.isClientInChannel(client, channel)) {
-                this.sendMessage(client.connection, encryptMessage({
-                  a: 'l',
-                  p: members.filter((value) => {
-                    return (value !== member ? true : false);
-                  })
-                }, client.shared));
-              }
-            }
-
-          } catch (error) {
-            logEvent('close-list', [clientId, error], 'error');
-          }
+          // 安全:Phase3-2 只广播"离开"增量,不再向全员重发完整列表
+          this.broadcastMemberList(channel, { leaveId: clientId });
         }
       }
 
@@ -414,7 +404,7 @@ export class ChatRoom {  constructor(state, env) {
         this.channels[channel].push(clientId);
       }
 
-      this.broadcastMemberList(channel);
+      this.broadcastMemberList(channel, { joinId: clientId });
 
     } catch (error) {
       logEvent('message-join', [clientId, error], 'error');
@@ -478,26 +468,32 @@ export class ChatRoom {  constructor(state, env) {
     }
   }
   // Broadcast member list to channel
-  broadcastMemberList(channel) {
+  // 安全:Phase3-2 增量广播,消除 O(N²):原来每次有人进出都向房间内每名成员发"完整成员列表",
+  // 单次进出产生 N 条消息 × 每条 N 个 id ≈ 36N² 字节。改为:新成员收完整列表,其余成员只收
+  // 一条 l+[新id] / l-[离开id] 的增量(各 1 个 id),总量降到 O(N)。
+  broadcastMemberList(channel, opts) {
     try {
       const members = this.channels[channel];
+      if (!members) return;
+      const joinId = opts && opts.joinId;
+      const leaveId = opts && opts.leaveId;
 
       for (const member of members) {
         const client = this.clients[member];
+        if (!this.isClientInChannel(client, channel)) continue;
 
-        if (this.isClientInChannel(client, channel)) {
-          const messageObj = {
-            a: 'l',
-            p: members.filter((value) => {
-              return (value !== member ? true : false);
-            })
-          };
-
-          const encrypted = encryptMessage(messageObj, client.shared);
-          this.sendMessage(client.connection, encrypted);
-
-          messageObj.p = null;
+        let messageObj;
+        if (leaveId) {
+          messageObj = { a: 'l-', p: [leaveId] };
+        } else if (joinId && member !== joinId) {
+          messageObj = { a: 'l+', p: [joinId] };
+        } else {
+          // 完整列表(新成员入房时,或无增量上下文时)
+          messageObj = { a: 'l', p: members.filter((value) => value !== member) };
         }
+
+        const encrypted = encryptMessage(messageObj, client.shared);
+        this.sendMessage(client.connection, encrypted);
       }
     } catch (error) {
       logEvent('broadcast-member-list', error, 'error');

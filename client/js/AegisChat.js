@@ -98,6 +98,8 @@ class AegisChat {
 		this.connection = null;
 		this.reconnect = null;
 		this.ping = null;
+		// 安全:Phase3-2 本连接的 clientId(由 server-key 告知)
+		this.myClientId = null;
 		// 安全:P2-7 用无原型对象。serverDecrypted.c 由服务器提供,若为 '__proto__'/'constructor',
 		// 普通对象会取到 Object.prototype 并被写入 peerIdPub,随后 for...in 把继承属性枚举成"成员"。
 		this.channel = Object.create(null);
@@ -255,6 +257,8 @@ class AegisChat {
 		try {
 			const data = JSON.parse(event.data);
 			if (data.type === 'server-key') {
+				// 安全:Phase3-2 服务端告知本连接的 clientId(P2-22)
+				if (typeof data.self === 'string' && data.self) { this.myClientId = data.self; }
 				const result = await this.handleServerKey(data.key);
 				if (!result) {
 					return
@@ -306,24 +310,41 @@ class AegisChat {
 		if (!this.isObject(serverDecrypted) || !this.isString(serverDecrypted.a)) {
 			return
 		}
-		if (serverDecrypted.a === 'l' && this.isArray(serverDecrypted.p)) {
+		// 安全:Phase3-2 支持完整列表(l)与增量(l+ 加入 / l- 离开),配合服务端消除 O(N²) 广播
+		if ((serverDecrypted.a === 'l' || serverDecrypted.a === 'l+' || serverDecrypted.a === 'l-') && this.isArray(serverDecrypted.p)) {
 			try {
-				for (const clientId in this.channel) {
-					if (serverDecrypted.p.indexOf(clientId) < 0) {
-						if (this.channel[clientId] && this.channel[clientId].pqRetry) { clearInterval(this.channel[clientId].pqRetry) }
+				let payloads = {};
+				if (serverDecrypted.a === 'l') {
+					// 完整列表:清掉已不在房间的,再为新成员建通道
+					for (const clientId in this.channel) {
+						if (serverDecrypted.p.indexOf(clientId) < 0) {
+							if (this.channel[clientId] && this.channel[clientId].pqRetry) { clearInterval(this.channel[clientId].pqRetry) }
+							delete(this.channel[clientId]);
+							delete(this.quantum.perPeer[clientId])
+						}
+					}
+					for (const clientId of serverDecrypted.p) {
+						if (!this.channel[clientId]) {
+							this.channel[clientId] = { username: null, keys: this.clientEc.genKeyPair(), shared: null };
+							payloads[clientId] = await this._signedPackage(this.channel[clientId].keys.getPublic('hex'))
+						}
+					}
+				} else if (serverDecrypted.a === 'l+') {
+					for (const clientId of serverDecrypted.p) {
+						if (typeof clientId !== 'string' || !clientId) continue;
+						if (!this.channel[clientId]) {
+							this.channel[clientId] = { username: null, keys: this.clientEc.genKeyPair(), shared: null };
+							payloads[clientId] = await this._signedPackage(this.channel[clientId].keys.getPublic('hex'))
+						}
+					}
+				} else {
+					// l- :成员离开
+					for (const clientId of serverDecrypted.p) {
+						const ch = this.channel[clientId];
+						if (!ch) continue;
+						if (ch.pqRetry) { clearInterval(ch.pqRetry) }
 						delete(this.channel[clientId]);
 						delete(this.quantum.perPeer[clientId])
-					}
-				}
-				let payloads = {};
-				for (const clientId of serverDecrypted.p) {
-					if (!this.channel[clientId]) {
-						this.channel[clientId] = {
-							username: null,
-							keys: this.clientEc.genKeyPair(),
-							shared: null,
-						};
-						payloads[clientId] = await this._signedPackage(this.channel[clientId].keys.getPublic('hex'))
 					}
 				}
 				if (Object.keys(payloads).length > 0) {
@@ -346,7 +367,8 @@ class AegisChat {
 					}
 				}
 				try {
-					this.callbacks.onClientList(clients)
+					// 安全:Phase3-2 传入自身 id(P2-22:原先 selfId 恒为 undefined,成员列表永远看不到自己)
+					this.callbacks.onClientList(clients, this.myClientId)
 				} catch (error) {
 					this.logEvent('onMessage-client-list-callback', error, 'error')
 				}
