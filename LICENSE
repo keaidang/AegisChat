@@ -1,6 +1,7 @@
 ISC License
 
-Copyright (c) 2024, NodeCrypt
+Copyright (c) 2024, NodeCrypt (original work by shuaiplus)
+Copyright (c) 2026, AegisChat — modifications by CG.AX
 
 Permission to use, copy, modify, and/or distribute this software for any
 purpose with or without fee is hereby granted, provided that the above
@@ -13,3 +14,22 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+Attribution / 署名说明:
+
+This project is a fork of "NodeCrypt" by shuaiplus
+(https://github.com/shuaiplus/nodecrypt), licensed under the ISC License.
+The original copyright notice above is retained as required by the license.
+
+本项目为 shuaiplus 的 "NodeCrypt"(https://github.com/shuaiplus/nodecrypt)的
+衍生作品(fork),遵循其 ISC 开源许可,上述原始版权声明依许可要求予以保留。
+
+Portions of this software have been modified, renamed ("AegisChat"), and
+extended by CG.AX since 2026. See the "许可与署名" section of README.md for a
+summary of the modifications. CG.AX's modifications are also provided under
+the ISC License above.
+
+本软件自 2026 年起由 CG.AX 进行了修改、更名(AegisChat)与功能扩展,修改概要见
+README.md 的「许可与署名」章节;CG.AX 的修改同样以上述 ISC 许可发布。

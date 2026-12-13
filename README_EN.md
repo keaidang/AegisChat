@@ -177,9 +177,30 @@ All encryption-related code is completely open source, using standard cryptograp
 
 Security researchers are welcome to report vulnerabilities and conduct security audits. Critical security issues will be fixed within 24 hours.
 
-## 📄 Open Source License
+## 📄 License & Attribution
 
-This project uses the ISC open source license.
+### Open Source License
+This project is licensed under the **ISC License** (see [`LICENSE`](LICENSE)).
+
+### Fork lineage & original author
+AegisChat is a fork (derivative work) of **[shuaiplus/NodeCrypt](https://github.com/shuaiplus/nodecrypt)**.
+- The original work © 2024 NodeCrypt (shuaiplus) is ISC-licensed; its original copyright notice is fully retained in `LICENSE` as the license requires.
+- Starting in 2026, **CG.AX** renamed and modified this project; those modifications are also released under the ISC License above.
+- Per the ISC License, any redistributed copy must retain both the original copyright notice and this permission notice.
+
+### Key modifications by CG.AX (relative to upstream NodeCrypt)
+> A complete, auditable source snapshot (per-file SHA-256 + `source.zip` hash) is published at the deployed `/source/` page.
+
+- **Rename & branding**: NodeCrypt → **AegisChat**; new landing hero, manual light/dark toggle, dark-mode fixes.
+- **Post-quantum (PQC, FIPS 203)**: optional per-peer **X25519 + ML-KEM-768** hybrid session keys (browser wasm, runtime self-test, never falsely claims readiness); suite negotiation, upgrade-only gate, re-negotiation.
+- **Message authentication (H2)**: client messages moved from unauthenticated ChaCha20/CBC to **ChaCha20-Poly1305 (AEAD)**; key derivation via **HKDF** (domain separation).
+- **Identity authentication (H1)**: long-term identity key (ECDSA P-256) **signs the handshake; peers verify** and reject tampered keys; pairwise out-of-band safety number.
+- **PQC-only mode**: room-level toggle so non-upgraded members only see a placeholder, eliminating the classical-copy leak.
+- **Quick start**: public room / encrypted room (random strong credentials + auto-copied share link) / **appointment room (QR of the join link, save/print)**.
+- **Static source-audit page**: auditable source browser at `/source/` with deterministic `source.zip`, `SHA256SUMS`, and a deployed-asset hash attestation chain.
+- Various upstream fixes (dark mode, language default, connection/negotiation timing).
+
+> Note: the original NodeCrypt design, three-layer crypto approach, and core implementation belong to the upstream author shuaiplus; the above are CG.AX's incremental changes.
 
 ## ⚠️ Disclaimer
 
