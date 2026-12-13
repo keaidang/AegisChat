@@ -746,12 +746,9 @@ export function openQuantumConfirmModal() {
 		const res = await chat.enableQuantum();
 		close();
 		if (!res || !res.ok) {
-			const why = res && res.reason ? ' [' + res.reason + ']' : '';
 			console.error('[pq] enable failed, reason =', res && res.reason, res);
-			window.addSystemMsg && window.addSystemMsg(t('quantum.load_notready', 'Post-quantum module unavailable, staying on classical encryption.') + why);
-		} else {
-			window.addSystemMsg && window.addSystemMsg(t('quantum.enabled_msg', 'Post-quantum mode requested. Waiting for re-negotiation.'));
 		}
+		// 状态消息统一由 reportQuantumChange(onQuantumChange)驱动,避免重复/误报
 		refreshQuantumUI();
 	};
 }
@@ -810,9 +807,12 @@ export function reportQuantumChange(status) {
 	if (!status.requested) return;
 	if (status.trulyQuantum) {
 		window.addSystemMsg && window.addSystemMsg('🛡 ' + t('quantum.allready_msg', 'All members are quantum-resistant.'));
-	} else if (status.requested && !status.kemReady) {
-		window.addSystemMsg && window.addSystemMsg(t('quantum.load_notready', 'Post-quantum module unavailable.'));
-	} else if (status.total > 0 && !status.allPq) {
+	} else if (status.loadReason) {
+		// 仅"真失败"才报不可用(带原因);加载阶段不误报
+		window.addSystemMsg && window.addSystemMsg(t('quantum.load_notready', 'Post-quantum module unavailable.') + ' [' + status.loadReason + ']');
+	} else if (status.phase === 'ready') {
+		window.addSystemMsg && window.addSystemMsg(t('quantum.enabled_msg', 'Post-quantum mode requested. Waiting for re-negotiation.'));
+	} else if (status.kemReady && status.total > 0 && !status.allPq) {
 		const msg = t('quantum.partial_msg', 'Only {pq}/{total} members reached quantum.')
 			.replace('{pq}', status.pq).replace('{total}', status.total);
 		window.addSystemMsg && window.addSystemMsg(msg);

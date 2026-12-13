@@ -716,6 +716,7 @@ class AegisChat {
 			return { ok: false, reason: this.quantum.loadReason, status: this.getQuantumStatus() }
 		}
 		this.quantum.kemReady = true;
+		this.quantum.loadReason = '';
 		this.kemImpl = res.impl;
 		// 对已建立的会话就地发起 PQ 协商(保留经典会话,不中断)
 		this.beginPqOnExistingPeers();
