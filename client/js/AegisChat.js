@@ -765,10 +765,16 @@ class AegisChat {
 	// ===== H1:身份签名握手包 + 验签 + 带外安全码(TOFU) =====
 	// 握手包格式: xpubHex . idPubB64 . sigB64   (sig = 身份私钥签 xpubHex|channel)
 	async _signedPackage(xpubHex) {
-		const idPub = await getIdentityPublicB64();
-		const msg = new TextEncoder().encode(xpubHex + '|' + this.credentials.channel);
-		const sig = await signB64(msg);
-		return xpubHex + '.' + idPub + '.' + sig
+		// 关键:签名失败绝不阻断连接——退回裸公钥(legacy,未验证),保证房间仍可互通
+		try {
+			const idPub = await getIdentityPublicB64();
+			const msg = new TextEncoder().encode(xpubHex + '|' + this.credentials.channel);
+			const sig = await signB64(msg);
+			return xpubHex + '.' + idPub + '.' + sig
+		} catch (e) {
+			console.error('[identity] _signedPackage failed, falling back to unsigned:', e);
+			return xpubHex
+		}
 	}
 
 	// 解析并验签。status: 'verified' 合法 | 'forged' 签名无效(疑似掉包) | 'legacy' 旧客户端无签名 | 'bad' 结构错误
