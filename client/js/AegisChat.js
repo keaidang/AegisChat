@@ -894,4 +894,10 @@ class AegisChat {
 
 if (typeof window !== 'undefined') {
 	window.AegisChat = AegisChat
+	// 独立诊断:控制台直接输入 __aegisPqTest() 即可跑一次 ML-KEM 自检并打印结果,无需进房间
+	window.__aegisPqTest = async () => {
+		const r = await ensureKem();
+		console.log('[pq] __aegisPqTest result =', r);
+		return r
+	}
 }
