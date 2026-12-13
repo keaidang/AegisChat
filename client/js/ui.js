@@ -598,18 +598,19 @@ export function autofillRoomPwd(formPrefix = '') {
 	}
 		// Fill in the form fields
 	if (roomValue) {
+		const bg = isPlaintext ? '#fff3cd' : 'var(--nc-input-bg, #f5f5f5)';
 		const roomInput = document.getElementById(formPrefix + 'roomName');
 		if (roomInput) {
 			roomInput.value = roomValue;
 			roomInput.readOnly = true;
-			roomInput.style.background = isPlaintext ? '#fff9e6' : '#f5f5f5'; // Yellow tint for plaintext
+			roomInput.style.background = bg;
 		}
 				// Always lock password field when coming from a share link
 		const pwdInput = document.getElementById(formPrefix + 'password');
 		if (pwdInput) {
 			pwdInput.value = pwdValue; // Will be empty string if no password
 			pwdInput.readOnly = true;
-			pwdInput.style.background = isPlaintext ? '#fff9e6' : '#f5f5f5'; // Yellow tint for plaintext
+			pwdInput.style.background = bg;
 			
 			// Add visual indicator for no password and keep label floating
 			if (!pwdValue) {
@@ -625,6 +626,12 @@ export function autofillRoomPwd(formPrefix = '') {
 	// Clear URL parameters for security
 	if (roomValue || pwdValue) {
 		window.history.replaceState({}, '', location.pathname);
+	}
+
+	// 分享链接进入:主页面直接自动进入房间(随机用户名),无需再点"确定"
+	if (roomValue && formPrefix === '' && window.joinRoom) {
+		const user = '用户-' + randHex(2);
+		setTimeout(() => { window.joinRoom(user, roomValue, pwdValue, null, null) }, 0);
 	}
 }
 
