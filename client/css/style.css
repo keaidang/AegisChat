@@ -419,12 +419,20 @@ flex-direction: column;
 
 .room .info {
 	flex: 1;
+	min-width: 0;
+	overflow: hidden;
 }
 
 .room .title {
 	font-weight: 500;
 	font-size: 16px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 100%;
 }
+#room-list { overflow-x: hidden; }
+.room { overflow: hidden; }
 
 .room .lastmsg {
 	font-size: 13px;
