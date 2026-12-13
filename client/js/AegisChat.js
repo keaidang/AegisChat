@@ -1030,11 +1030,38 @@ class AegisChat {
 	}
 
 	async ensureKemKeys(ch) {
+		// 安全:v2b in-flight 守卫。beginPq 与 handlePqMessage 可能并发进入,原实现各自
+		// generateKeyPair,后写者覆盖 kemPub/kemPriv → 已发出的 hello 携带的公钥对应私钥丢失,
+		// 对端封装出的密文解不出(且 ML-KEM 隐式拒绝不会报错)→ 静默卡在 negotiating。
 		if (ch.kemPriv) return ch;
-		const kp = await this.kemImpl.generateKeyPair();
-		ch.kemPub = this._pqB64(kp.publicKey);
-		ch.kemPriv = kp.secretKey;
-		return ch
+		if (!ch._kemInflight) {
+			ch._kemInflight = (async () => {
+				const kp = await this.kemImpl.generateKeyPair();
+				ch.kemPub = this._pqB64(kp.publicKey);
+				ch.kemPriv = kp.secretKey;
+				ch._kemInflight = null;
+				return ch
+			})();
+		}
+		return ch._kemInflight
+	}
+
+	// 安全:v2a 常量时间比较(避免标签比较的时序侧信道)
+	_ctEqual(a, b) {
+		if (!a || !b || a.length !== b.length) return false;
+		let d = 0;
+		for (let i = 0; i < a.length; i++) d |= (a[i] ^ b[i]);
+		return d === 0
+	}
+
+	// 安全:v2a 密钥确认标签:绑定 pqKey + 双方 X25519 公钥 sid + 双方 kemPub。
+	// 只有真正持有同一 pqKey 的一方才能算出相同标签;接收方验证通过才允许切换会话密钥。
+	_pqConfirmFor(ch) {
+		const myXpk = ch.keys.getPublic('hex');
+		const sid = [myXpk, ch.peerXpk].sort().join(':');
+		const kemSid = [ch.kemPub || '', ch.peerKemPub || ''].sort().join(':');
+		const zero = new Uint8Array(32);
+		return Buffer.from(hkdf(new Uint8Array(ch.pqKey), zero, 'aegis-pq-confirm|' + sid + '|' + kemSid, 32))
 	}
 
 	// 用双方 X25519 公钥对(两端可见、排序一致)构成域分离 sid;混入原始 X25519 秘密 + 两个方向 KEM 秘密(规范化排序)
@@ -1045,7 +1072,10 @@ class AegisChat {
 		const two = [ch.ssOut, ch.ssIn].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
 		const salt = new Uint8Array(Buffer.from(this.credentials.channel, 'hex'));
 		const info = 'aegis-pq-768|' + sid;
-		return Buffer.from(hkdf(concat(xss, two[0], two[1]), salt, info, 32))
+		// 安全:v2d 混入房间口令哈希。原先 PQ 密钥完全不含口令 → 开启后量子后
+		// "知道口令才能通信"的第二因子消失,密码房间与无密码房间在 PQ 层等价。
+		const pw = new Uint8Array(Buffer.from(this.credentials.password, 'hex'));
+		return Buffer.from(hkdf(concat(xss, two[0], two[1], pw), salt, info, 32))
 	}
 
 	sendClientControl(clientId, obj) {
@@ -1074,15 +1104,23 @@ class AegisChat {
 	// 发送本端 kemPub hello,并在未激活前定时重试(抗消息丢失/时序)
 	_pqSendHello(clientId, ch) {
 		if (ch.pqState === 'active') return;
-		this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub });
+		// 安全:v2 兼容 对端若是旧版(无 v2 密钥确认),不再协商,避免一端 PQ 一端经典的错配
+		if (ch.peerLegacyPq) return;
+		this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub, v: 2 });
 		if (!ch.pqRetry) {
 			let tries = 0;
 			ch.pqRetry = setInterval(() => {
-				if (!this.channel[clientId] || this.channel[clientId].pqState === 'active') {
+				if (!this.channel[clientId] || this.channel[clientId].pqState === 'active' || this.channel[clientId].peerLegacyPq) {
 					clearInterval(ch.pqRetry); ch.pqRetry = null; return
 				}
 				if (++tries > 8) { clearInterval(ch.pqRetry); ch.pqRetry = null; return }
-				this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub })
+				// 安全:v2b 若本端已派生 pqKey,重发确认标签而不是 hello —— 否则对端收不到
+				// 我方 pqok 就永远不会切换,形成"一端后量子一端经典"的静默失联。
+				if (ch.pqKey && ch._confirmTag) {
+					this.sendClientControl(clientId, { a: 'pqok', c: ch._confirmTag })
+				} else {
+					this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub })
+				}
 			}, 2500)
 		}
 	}
@@ -1111,16 +1149,27 @@ class AegisChat {
 		try {
 			if (msg.a === 'pq') {
 				await this.ensureKemKeys(ch);
+				// 安全:v2 兼容 对端未带 v:2 = 旧版客户端(无密钥确认)。
+				// 与其协商会出现"旧端切到 PQ、新端因确认失败留在经典"的静默错配,
+				// 因此直接不协商,双方保持经典。
+				if (msg.v !== 2) {
+					ch.peerLegacyPq = true;
+					ch.ssOut = null; ch.ssIn = null; ch.pqKey = null;
+					ch.helloReplied = false; ch._confirmTag = null;
+					if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
+					return
+				}
 				// 对端 kemPub 变化 = 重新协商(如对方降级后重开)→ 重置本端状态,避免新旧密钥错配形成孤岛
 				if (ch.peerKemPub && ch.peerKemPub !== msg.k) {
 					ch.ssOut = null; ch.ssIn = null; ch.pqKey = null; ch.helloReplied = false;
+					ch._confirmTag = null;
 					ch.pqState = 'negotiating';
 				}
 				ch.peerKemPub = msg.k;
 				// 回发一次本端 kemPub(修复 hello 早于本本就绪被丢弃)
 				if (!ch.helloReplied) {
 					ch.helloReplied = true;
-					this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub })
+					this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub, v: 2 })
 				}
 				if (!ch.ssOut) {
 					const enc = await this.kemImpl.encapsulate(this._pqFromB64(ch.peerKemPub));
@@ -1128,26 +1177,59 @@ class AegisChat {
 					this.sendClientControl(clientId, { a: 'pqct', ct: this._pqB64(enc.ciphertext) })
 				}
 			} else if (msg.a === 'pqct') {
-				try {
-					ch.ssIn = await this.kemImpl.decapsulate(this._pqFromB64(msg.ct), ch.kemPriv);
-				} catch (e) {
-					ch.ssIn = null
+				// 安全:v2b 乱序恢复:pqct 可能早于本端 kemPriv 就绪 → 先补齐密钥再解封装
+				if (!ch.kemPriv) { await this.ensureKemKeys(ch) }
+				if (!ch.helloReplied) {
+					ch.helloReplied = true;
+					this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub, v: 2 })
 				}
+				const ct = this._pqFromB64(msg.ct);
+				// 安全:v2a ML-KEM-768 密文固定 1088 字节,长度不符直接丢弃。
+				// ML-KEM 对无效密文走"隐式拒绝"(返回伪随机共享秘密而不抛错),所以长度校验
+				// 是唯一的前置防线;原实现 catch{ssIn=null} 永远拦不住被篡改/错配的密文。
+				if (!ct || ct.length !== 1088) { ch.ssIn = null; return }
+				ch.ssIn = await this.kemImpl.decapsulate(ct, ch.kemPriv);
 				if (ch.ssOut && ch.ssIn && !ch.pqKey) {
 					ch.pqKey = this._pqKeyFor(ch);
-					this.sendClientControl(clientId, { a: 'pqok' })
+					// 安全:v2a 附带密钥确认标签(不再发裸 pqok)
+					ch._confirmTag = this._pqB64(this._pqConfirmFor(ch));
+					this.sendClientControl(clientId, { a: 'pqok', c: ch._confirmTag })
 				}
 			} else if (msg.a === 'pqok') {
+				// 安全:v2a 密钥确认:必须本端已派生 pqKey 且对端标签校验通过才允许切换。
+				// 原实现收到裸 pqok 即切换 → 两端密钥错配时双方都切换,此后所有消息静默解密失败。
+				if (!ch.pqKey) return;
+				let peerTag = null;
+				try { peerTag = this._pqFromB64(msg.c) } catch (e) { peerTag = null }
+				const expect = this._pqConfirmFor(ch);
+				if (!peerTag || !this._ctEqual(peerTag, new Uint8Array(expect))) {
+					this.logEvent('handlePqMessage', 'pq key confirmation failed', 'error');
+					// 确认失败 → 不切换,重置协商以便重试(保持经典,不静默失联)
+					ch.pqKey = null; ch.ssOut = null; ch.ssIn = null;
+					ch.helloReplied = false; ch._confirmTag = null;
+					return
+				}
 				// 允许对已激活对端重新切换(重协商后密钥刷新)
-				if (ch.pqKey && ch.shared !== ch.pqKey) {
+				if (ch.shared !== ch.pqKey) {
 					ch.shared = ch.pqKey;           // 会话密钥切换为 ML-KEM 混合密钥
 					ch.pqState = 'active';
 					if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
-					this.quantum.perPeer[clientId] = { suite: SUITE.PQ };
+					// 安全:v2c 记录 floor=已达成 PQ,作为"只升不降"的本地依据
+					this.quantum.perPeer[clientId] = { suite: SUITE.PQ, floor: SUITE.PQ };
 					this.emitQuantum()
 				}
 			} else if (msg.a === 'pqoff') {
-				// 对端降级:本端同步回退到经典密钥,保持两端一致(避免一端后量子一端经典导致失联/徽章失真)
+				// 安全:v2c 只升不降:本端仍请求后量子时,忽略对端/中继发来的降级请求。
+				// 对端若真关闭了 PQ,正确结果是我方对其"锁定"(pqOnly),而不是我方降级 —— 
+				// 否则攻击者可通过一条 pqoff 把会话静默降回经典,破坏 HNDL 防护。
+				if (this.quantum.requested) {
+					this.logEvent('handlePqMessage', 'blocked peer-initiated downgrade (pqoff)', 'error');
+					if (this.callbacks.onIdentityWarning) {
+						try { this.callbacks.onIdentityWarning(clientId, 'downgrade_blocked') } catch (e) { /* ignore */ }
+					}
+					return
+				}
+				// 对端降级且本端也已本地授权关闭 → 同步回退到经典密钥,保持两端一致
 				if (ch.xssHex) {
 					ch.shared = Buffer.from(this.xorHex(ch.xssHex, this.credentials.password), 'hex');
 				}
@@ -1160,6 +1242,8 @@ class AegisChat {
 				ch.kemPub = null;
 				ch.kemPriv = null;
 				ch.peerKemPub = null;
+				ch._confirmTag = null;
+				ch._kemInflight = null;
 				delete this.quantum.perPeer[clientId];
 				this.emitQuantum()
 			}
