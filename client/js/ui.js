@@ -746,7 +746,8 @@ export function openQuantumConfirmModal() {
 		const res = await chat.enableQuantum();
 		close();
 		if (!res || !res.ok) {
-			window.addSystemMsg && window.addSystemMsg(t('quantum.load_notready', 'Post-quantum module unavailable, staying on classical encryption.'));
+			const why = res && res.reason ? ' [' + res.reason + ']' : '';
+			window.addSystemMsg && window.addSystemMsg(t('quantum.load_notready', 'Post-quantum module unavailable, staying on classical encryption.') + why);
 		} else {
 			window.addSystemMsg && window.addSystemMsg(t('quantum.enabled_msg', 'Post-quantum mode requested. Waiting for re-negotiation.'));
 		}

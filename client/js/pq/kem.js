@@ -47,11 +47,13 @@ export async function ensureKem() {
 				cached = { available: true, impl: mod.kem };
 				return cached;
 			} catch (e) {
-				return { available: false, reason: 'pq_wasm_load_failed' };
+				if (typeof console !== 'undefined') console.error('[pq] self-test threw:', e);
+				return { available: false, reason: 'pq_wasm_load_failed: ' + (e && e.message ? e.message : String(e)) };
 			}
 		}
-		return { available: false, reason: 'pq_module_not_ready' };
+		return { available: false, reason: 'pq_module_not_ready (kem=null)' };
 	} catch (e) {
-		return { available: false, reason: 'pq_module_not_ready' };
+		if (typeof console !== 'undefined') console.error('[pq] import vendor-mlkem failed:', e);
+		return { available: false, reason: 'pq_import_failed: ' + (e && e.message ? e.message : String(e)) };
 	}
 }
