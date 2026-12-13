@@ -33,8 +33,22 @@ export async function ensureKem() {
 		// 目标是真实可打包的 seam 模块;未接入 liboqs 时它导出 kem=null → 如实返回未就绪。
 		const mod = await import('./vendor-mlkem.mjs');
 		if (mod && mod.kem) {
-			cached = { available: true, impl: mod.kem };
-			return cached;
+			// 运行时自检:真正跑一次 ML-KEM 回环。wasm 加载失败/结果不符 → 如实报未就绪,
+			// 绝不谎称"已抗量子"(避免浏览器里 wasm 404 却被标记为可用)。
+			try {
+				const kp = await mod.kem.generateKeyPair();
+				const enc = await mod.kem.encapsulate(kp.publicKey);
+				const back = await mod.kem.decapsulate(enc.ciphertext, kp.secretKey);
+				const a = new Uint8Array(enc.sharedSecret);
+				const b = new Uint8Array(back);
+				let same = a.length === 32 && a.length === b.length;
+				for (let i = 0; same && i < a.length; i++) if (a[i] !== b[i]) same = false;
+				if (!same) return { available: false, reason: 'pq_selftest_failed' };
+				cached = { available: true, impl: mod.kem };
+				return cached;
+			} catch (e) {
+				return { available: false, reason: 'pq_wasm_load_failed' };
+			}
 		}
 		return { available: false, reason: 'pq_module_not_ready' };
 	} catch (e) {

@@ -28,6 +28,11 @@ import {
 import {
 	ensureKem
 } from './pq/kem.js';
+// PQ 会话密钥协商所需的纯 JS HKDF + 拼接
+import {
+	hkdf,
+	concat
+} from './crypto/hkdf.js';
 window.Buffer = Buffer;
 
 // Main AegisChat class for secure communication
@@ -59,6 +64,8 @@ class AegisChat {
 			generation: 0,           // 重协商代号,防旧握手被重放"降级"
 			perPeer: {},             // clientId -> { suite, floor }
 		};
+		// 真实 ML-KEM 实例(开启抗量子且模块就绪时填充)
+		this.kemImpl = null;
 		this.SERVER_KEY_STORAGE = 'nodecrypt_server_key';
 		try {
 			this.clientEc = new elliptic('curve25519')
@@ -322,7 +329,11 @@ class AegisChat {
 						c: serverDecrypted.c
 					}, this.serverShared))
 				}
-				this.channel[serverDecrypted.c].shared = Buffer.from(this.xorHex(this.channel[serverDecrypted.c].keys.derive(this.clientEc.keyFromPublic(serverDecrypted.p, 'hex').getPublic()).toString('hex').padEnd(64, '8').substr(0, 64), this.credentials.password), 'hex');
+				const _xssHex = this.channel[serverDecrypted.c].keys.derive(this.clientEc.keyFromPublic(serverDecrypted.p, 'hex').getPublic()).toString('hex').padEnd(64, '8').substr(0, 64);
+				// 缓存原始 X25519 秘密(hex),供 PQ 混合密钥派生复用(不参与 password 的 xorHex)
+				this.channel[serverDecrypted.c].xssHex = _xssHex;
+				this.channel[serverDecrypted.c].peerXpk = serverDecrypted.p;
+				this.channel[serverDecrypted.c].shared = Buffer.from(this.xorHex(_xssHex, this.credentials.password), 'hex');
 				this.sendMessage(this.encryptServerMessage({
 					a: 'c',
 					p: this.encryptClientMessage({
@@ -331,6 +342,10 @@ class AegisChat {
 					}, this.channel[serverDecrypted.c].shared),
 					c: serverDecrypted.c
 				}, this.serverShared))
+				// 若本机已开启抗量子且模块就绪,则在该会话建立后发起 PQ 协商
+				if (this.quantum.requested && this.kemImpl) {
+					this.beginPq(serverDecrypted.c)
+				}
 			} catch (error) {
 				this.logEvent('onMessage-client', error, 'error')
 			}
@@ -340,6 +355,11 @@ class AegisChat {
 			const clientDecrypted = this.decryptClientMessage(serverDecrypted.p, this.channel[serverDecrypted.c].shared);
 			this.logEvent('onMessage-client-decrypted', clientDecrypted);
 			if (!this.isObject(clientDecrypted) || !this.isString(clientDecrypted.a)) {
+				return
+			}
+			// ---- PQ 协商控制消息(在既有会话密钥保护下交换)----
+			if (clientDecrypted.a === 'pq' || clientDecrypted.a === 'pqct' || clientDecrypted.a === 'pqok') {
+				this.handlePqMessage(serverDecrypted.c, clientDecrypted)
 				return
 			}
 			if (clientDecrypted.a === 'u' && this.isString(clientDecrypted.p) && clientDecrypted.p.match(/\S+/) && !this.channel[serverDecrypted.c].username) {
@@ -683,7 +703,7 @@ class AegisChat {
 		}, extra || {})
 	}
 
-	// 开启后量子模式:惰性加载 wasm → 若成功则触发全员重协商。
+	// 开启后量子模式:惰性加载 wasm → 在既有会话内就地协商 ML-KEM 混合密钥(不清空会话)。
 	async enableQuantum() {
 		this.quantum.requested = true;
 		this.emitQuantum({ phase: 'loading' });
@@ -696,7 +716,9 @@ class AegisChat {
 			return { ok: false, reason: this.quantum.loadReason, status: this.getQuantumStatus() }
 		}
 		this.quantum.kemReady = true;
-		this.renegotiateAll();
+		this.kemImpl = res.impl;
+		// 对已建立的会话就地发起 PQ 协商(保留经典会话,不中断)
+		this.beginPqOnExistingPeers();
 		this.emitQuantum({ phase: 'ready', ok: true });
 		return { ok: true, status: this.getQuantumStatus() }
 	}
@@ -709,9 +731,28 @@ class AegisChat {
 			return { ok: false, reason: 'downgrade_requires_local_authorization' }
 		}
 		this.quantum.requested = false;
-		this.renegotiateAll();
+		this.revertPq();
 		this.emitQuantum({ phase: 'disabled' });
 		return { ok: true }
+	}
+
+	// 把已切换到 PQ 的会话回退为经典密钥(从原始 X25519 秘密 + 房间密码重新派生),不中断连接。
+	revertPq() {
+		for (const clientId in this.channel) {
+			const ch = this.channel[clientId];
+			if (ch.xssHex) {
+				ch.shared = Buffer.from(this.xorHex(ch.xssHex, this.credentials.password), 'hex');
+			}
+			ch.pqState = null;
+			ch.pqKey = null;
+			ch.ssOut = null;
+			ch.ssIn = null;
+			ch.kemPub = null;
+			ch.kemPriv = null;
+			ch.peerKemPub = null;
+			ch.suite = null;
+			delete this.quantum.perPeer[clientId]
+		}
 	}
 
 	// 就地重协商:丢弃现有成员会话密钥,下一轮 onMessage 列表会用新能力重新两两握手。
@@ -719,8 +760,17 @@ class AegisChat {
 	renegotiateAll() {
 		this.quantum.generation++;
 		for (const clientId in this.channel) {
-			this.channel[clientId].shared = null;
-			this.channel[clientId].suite = null;
+			const ch = this.channel[clientId];
+			ch.shared = null;
+			ch.suite = null;
+			// 清理 PQ 协商残留状态
+			ch.pqState = null;
+			ch.pqKey = null;
+			ch.ssOut = null;
+			ch.ssIn = null;
+			ch.kemPub = null;
+			ch.kemPriv = null;
+			ch.peerKemPub = null;
 			delete this.quantum.perPeer[clientId]
 		}
 	}
@@ -746,6 +796,99 @@ class AegisChat {
 		// 仅本地显式操作时清 floor(带外核对/用户主动降级入口)
 		if (p && p.floor) clearFloor(p.peerIdentity)
 	}
+
+	// ===== PQ 会话内协商(向后兼容:在既有加密会话里用 {a:'pq'} 控制消息换密钥) =====
+	_pqB64(u8) {
+		return Buffer.from(u8).toString('base64')
+	}
+
+	_pqFromB64(s) {
+		return new Uint8Array(Buffer.from(s, 'base64'))
+	}
+
+	async ensureKemKeys(ch) {
+		if (ch.kemPriv) return ch;
+		const kp = await this.kemImpl.generateKeyPair();
+		ch.kemPub = this._pqB64(kp.publicKey);
+		ch.kemPriv = kp.secretKey;
+		return ch
+	}
+
+	// 用双方 X25519 公钥对(两端可见、排序一致)构成域分离 sid;混入原始 X25519 秘密 + 两个方向 KEM 秘密(规范化排序)
+	_pqKeyFor(ch) {
+		const myXpk = ch.keys.getPublic('hex');
+		const sid = [myXpk, ch.peerXpk].sort().join(':');
+		const xss = new Uint8Array(Buffer.from(ch.xssHex, 'hex'));
+		const two = [ch.ssOut, ch.ssIn].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+		const salt = new Uint8Array(Buffer.from(this.credentials.channel, 'hex'));
+		const info = 'aegis-pq-768|' + sid;
+		return Buffer.from(hkdf(concat(xss, two[0], two[1]), salt, info, 32))
+	}
+
+	sendClientControl(clientId, obj) {
+		const ch = this.channel[clientId];
+		if (!ch || !ch.shared) return;
+		this.sendMessage(this.encryptServerMessage({
+			a: 'c',
+			p: this.encryptClientMessage(obj, ch.shared),
+			c: clientId
+		}, this.serverShared))
+	}
+
+	beginPq(clientId) {
+		const ch = this.channel[clientId];
+		if (!ch || !ch.shared || ch.pqState) return;
+		ch.pqState = 'start';
+		(async () => {
+			try {
+				await this.ensureKemKeys(ch);
+				this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub })
+			} catch (error) {
+				ch.pqState = null;
+				this.logEvent('beginPq', error, 'error')
+			}
+		})()
+	}
+
+	beginPqOnExistingPeers() {
+		for (const clientId in this.channel) {
+			if (this.channel[clientId].shared && this.channel[clientId].username && !this.channel[clientId].pqState) {
+				this.beginPq(clientId)
+			}
+		}
+	}
+
+	async handlePqMessage(clientId, msg) {
+		const ch = this.channel[clientId];
+		if (!ch || !this.kemImpl) return;
+		try {
+			if (msg.a === 'pq') {
+				await this.ensureKemKeys(ch);
+				ch.peerKemPub = msg.k;
+				if (!ch.ssOut) {
+					const enc = await this.kemImpl.encapsulate(this._pqFromB64(ch.peerKemPub));
+					ch.ssOut = enc.sharedSecret;
+					this.sendClientControl(clientId, { a: 'pqct', ct: this._pqB64(enc.ciphertext) })
+				}
+			} else if (msg.a === 'pqct') {
+				ch.ssIn = await this.kemImpl.decapsulate(this._pqFromB64(msg.ct), ch.kemPriv);
+				if (ch.ssOut && !ch.pqKey) {
+					ch.pqKey = this._pqKeyFor(ch);
+					this.sendClientControl(clientId, { a: 'pqok' })
+				}
+			} else if (msg.a === 'pqok') {
+				if (ch.pqKey && ch.pqState !== 'active') {
+					ch.shared = ch.pqKey;           // 会话密钥切换为 ML-KEM 混合密钥
+					ch.pqState = 'active';
+					this.quantum.perPeer[clientId] = { suite: SUITE.PQ };
+					this.emitQuantum()
+				}
+			}
+		} catch (error) {
+			this.logEvent('handlePqMessage', error, 'error')
+		}
+	}
+
 
 };
 
