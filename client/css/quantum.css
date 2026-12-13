@@ -1,0 +1,91 @@
+/* AegisChat post-quantum UI — theme-aware (light + dark via --nc-* vars)
+   抗量子界面样式:同时适配浅色/暗色,复用 dark.css 的 --nc-* 变量。
+   必须在 dark.css 之后加载。 */
+
+.quantum-ctrl {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	border: 1px solid var(--nc-border, #e2e5e9);
+	background: var(--nc-surface-2, #fff);
+	color: var(--nc-text, #333);
+	border-radius: 20px;
+	padding: 4px 10px;
+	font-size: 12px;
+	cursor: pointer;
+	margin-right: 4px;
+}
+.quantum-ctrl:hover {
+	background: var(--nc-surface-hover, #f5f5f5);
+}
+.quantum-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	display: inline-block;
+}
+
+/* 通用模态按钮 */
+.q-btn {
+	border-radius: 8px;
+	padding: 8px 14px;
+	cursor: pointer;
+	font-size: 14px;
+}
+.q-btn-ghost {
+	border: 1px solid var(--nc-border, #d0d4d9);
+	background: var(--nc-surface, #fff);
+	color: var(--nc-text, #333);
+}
+.q-btn-primary {
+	border: none;
+	background: #1a7f37;
+	color: #fff;
+}
+.q-btn-danger {
+	border: none;
+	background: #b42318;
+	color: #fff;
+}
+.q-link {
+	font-size: 13px;
+	color: #1a7f37;
+	text-decoration: none;
+	cursor: pointer;
+}
+.q-link:hover { text-decoration: underline; }
+
+/* 模态正文文本(跟随主题) */
+.q-body {
+	font-size: 14px;
+	line-height: 1.6;
+	color: var(--nc-text, #444);
+}
+.q-list {
+	font-size: 13px;
+	line-height: 1.7;
+	color: var(--nc-text-muted, #444);
+	padding-left: 18px;
+}
+.q-modal-head {
+	margin-top: 0;
+	color: var(--nc-text, inherit);
+}
+
+/* 介绍弹层分节 */
+.q-explain-sec-title {
+	font-weight: 600;
+	font-size: 14px;
+	color: #1a7f37;
+	margin-bottom: 4px;
+}
+.q-explain-sec-body {
+	font-size: 13px;
+	line-height: 1.7;
+	color: var(--nc-text-muted, #444);
+}
+.q-explain-scroll {
+	max-height: 60vh;
+	overflow: auto;
+	padding-right: 4px;
+}

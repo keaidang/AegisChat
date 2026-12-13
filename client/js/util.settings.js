@@ -88,6 +88,10 @@ function setupSettingsPanel() {
 
 	const settings = loadSettings();
 	
+	// 语言下拉的选中值以"当前生效语言"为准;未显式保存过时回退到 i18n 自动探测结果,
+	// 否则界面已按浏览器语言显示中文,下拉却因 options[0]=en 被默认选中而误显示英文。
+	const currentLang = settings.language || getCurrentLanguage();
+
 	// Update settings title
 	// 更新设置标题
 	if (settingsTitle) {
@@ -123,8 +127,8 @@ function setupSettingsPanel() {
 				</div>
 				<div class="language-selector">
 					<select id="settings-language" class="language-select">
-						<option value="en" ${settings.language === 'en' ? 'selected' : ''}>🇺🇸 English</option>
-						<option value="zh" ${settings.language === 'zh' ? 'selected' : ''}>🇨🇳 中文</option>
+						<option value="en" ${currentLang === 'en' ? 'selected' : ''}>🇺🇸 English</option>
+						<option value="zh" ${currentLang === 'zh' ? 'selected' : ''}>🇨🇳 中文</option>
 					</select>
 				</div>
 			</div>

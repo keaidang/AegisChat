@@ -681,7 +681,6 @@ export function injectQuantumControl() {
 		ctrl = document.createElement('button');
 		ctrl.id = 'quantum-ctrl';
 		ctrl.className = 'quantum-ctrl';
-		ctrl.style.cssText = 'display:inline-flex;align-items:center;gap:6px;border:1px solid #e2e5e9;background:#fff;color:#333;border-radius:20px;padding:4px 10px;font-size:12px;cursor:pointer;margin-right:4px;';
 		ctrl.addEventListener('click', (e) => {
 			e.stopPropagation();
 			const c = getActiveChat();
@@ -692,7 +691,7 @@ export function injectQuantumControl() {
 		// 插到 more-btn 之前
 		actions.insertBefore(ctrl, actions.firstChild);
 	}
-	ctrl.innerHTML = `<span style="width:8px;height:8px;border-radius:50%;background:${badge.dot};display:inline-block"></span><span>${escapeHTML(badge.text)}</span>`;
+	ctrl.innerHTML = `<span class="quantum-dot" style="background:${badge.dot}"></span><span>${escapeHTML(badge.text)}</span>`;
 }
 
 // 刷新徽章(room.js 收到 onQuantumChange 时调用)
@@ -719,9 +718,9 @@ export function openQuantumConfirmModal() {
 		return;
 	}
 	const { overlay, close } = modalShell(`
-		<h1 style="margin-top:0;">🛡 ${t('quantum.modal_title', 'Enable post-quantum encryption?')}</h1>
-		<p style="font-size:14px;line-height:1.6;color:#444;">${t('quantum.modal_body', 'Switch this room to a quantum-resistant key exchange.')}</p>
-		<ul style="font-size:13px;line-height:1.7;color:#444;padding-left:18px;">
+		<h1 class="q-modal-head">🛡 ${t('quantum.modal_title', 'Enable post-quantum encryption?')}</h1>
+		<p class="q-body">${t('quantum.modal_body', 'Switch this room to a quantum-resistant key exchange.')}</p>
+		<ul class="q-list">
 			<li><strong>重协商 Renegotiation:</strong> ${t('quantum.modal_renegotiate', 'All members must re-negotiate in place.')}</li>
 			<li><strong>开销 Overhead:</strong> ${t('quantum.modal_overhead', 'Cost for members who enable it:')}</li>
 			<li style="margin-left:14px;">• ${t('quantum.modal_overhead_wasm', '~0.6-1MB WASM download')}</li>
@@ -731,11 +730,11 @@ export function openQuantumConfirmModal() {
 			<li><strong>降级 Downgrade:</strong> ${t('quantum.modal_downgrade', 'Cannot be silently downgraded by the server.')}</li>
 		</ul>
 		<div style="margin-top:2px;">
-			<a href="#" class="q-explain" style="font-size:13px;color:#1a7f37;text-decoration:none;">🛡 ${t('quantum.explain_link', 'What is post-quantum encryption?')}</a>
+			<a href="#" class="q-explain q-link">🛡 ${t('quantum.explain_link', 'What is post-quantum encryption?')}</a>
 		</div>
 		<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;">
-			<button class="q-cancel" style="border:1px solid #d0d4d9;background:#fff;color:#333;border-radius:8px;padding:8px 14px;cursor:pointer;">${t('quantum.cancel', 'Cancel')}</button>
-			<button class="q-ok" style="border:none;background:#1a7f37;color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer;">${t('quantum.confirm', 'Enable & re-negotiate')}</button>
+			<button class="q-cancel q-btn q-btn-ghost">${t('quantum.cancel', 'Cancel')}</button>
+			<button class="q-ok q-btn q-btn-primary">${t('quantum.confirm', 'Enable & re-negotiate')}</button>
 		</div>
 	`);
 	overlay.querySelector('.q-explain').onclick = (e) => { e.preventDefault(); openPqExplainModal(); };
@@ -759,12 +758,12 @@ export function openQuantumConfirmModal() {
 export function openPqExplainModal() {
 	const section = (title, body) => `
 		<div style="margin-bottom:14px;">
-			<div style="font-weight:600;font-size:14px;color:#1a7f37;margin-bottom:4px;">${escapeHTML(title)}</div>
-			<div style="font-size:13px;line-height:1.7;color:#444;">${escapeHTML(body)}</div>
+			<div class="q-explain-sec-title">${escapeHTML(title)}</div>
+			<div class="q-explain-sec-body">${escapeHTML(body)}</div>
 		</div>`;
 	const { overlay, close } = modalShell(`
-		<h1 style="margin-top:0;">🛡 ${t('quantum.explain_title', 'About post-quantum encryption')}</h1>
-		<div style="max-height:60vh;overflow:auto;padding-right:4px;">
+		<h1 class="q-modal-head">🛡 ${t('quantum.explain_title', 'About post-quantum encryption')}</h1>
+		<div class="q-explain-scroll">
 			${section(t('quantum.explain_threat_t', ''), t('quantum.explain_threat_b', ''))}
 			${section(t('quantum.explain_kem_t', ''), t('quantum.explain_kem_b', ''))}
 			${section(t('quantum.explain_aead_t', ''), t('quantum.explain_aead_b', ''))}
@@ -772,7 +771,7 @@ export function openPqExplainModal() {
 			${section(t('quantum.explain_scope_t', ''), t('quantum.explain_scope_b', ''))}
 		</div>
 		<div style="display:flex;justify-content:flex-end;margin-top:8px;">
-			<button class="q-ok" style="border:none;background:#1a7f37;color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer;">${t('quantum.explain_close', 'Got it')}</button>
+			<button class="q-ok q-btn q-btn-primary">${t('quantum.explain_close', 'Got it')}</button>
 		</div>
 	`);
 	overlay.querySelector('.q-ok').onclick = close;
@@ -783,11 +782,11 @@ export function openQuantumDisableModal() {
 	const chat = getActiveChat();
 	if (!chat || typeof chat.disableQuantum !== 'function') return;
 	const { overlay, close } = modalShell(`
-		<h1 style="margin-top:0;">⚠️ ${t('quantum.downgrade_confirm_title', 'Disable post-quantum mode?')}</h1>
-		<p style="font-size:14px;line-height:1.6;color:#444;">${t('quantum.downgrade_warn', 'This lowers security to classical E2EE.')}</p>
+		<h1 class="q-modal-head">⚠️ ${t('quantum.downgrade_confirm_title', 'Disable post-quantum mode?')}</h1>
+		<p class="q-body">${t('quantum.downgrade_warn', 'This lowers security to classical E2EE.')}</p>
 		<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;">
-			<button class="q-cancel" style="border:1px solid #d0d4d9;background:#fff;color:#333;border-radius:8px;padding:8px 14px;cursor:pointer;">${t('quantum.cancel', 'Cancel')}</button>
-			<button class="q-ok" style="border:none;background:#b42318;color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer;">${t('quantum.downgrade_confirm', 'I understand, downgrade')}</button>
+			<button class="q-cancel q-btn q-btn-ghost">${t('quantum.cancel', 'Cancel')}</button>
+			<button class="q-ok q-btn q-btn-danger">${t('quantum.downgrade_confirm', 'I understand, downgrade')}</button>
 		</div>
 	`);
 	overlay.querySelector('.q-cancel').onclick = close;
