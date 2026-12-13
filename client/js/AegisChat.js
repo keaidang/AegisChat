@@ -747,6 +747,8 @@ class AegisChat {
 						this.kemImpl = res.impl;
 						this.quantum.kemReady = true;
 						this.quantum.loadReason = '';
+						// kemImpl 就绪可能晚于部分对端握手完成 → 补触发一次协商,避免重连后停在经典/占位
+						this.beginPqOnExistingPeers();
 						this.emitQuantum({ phase: 'restored' })
 					}
 				}).catch(() => {})
