@@ -6,6 +6,14 @@ import { showFileUploadModal } from './util.fileUpload.js';
 // 分卷大小统一配置
 const DEFAULT_VOLUME_SIZE = 256 * 1024; // 512KB
 
+// 安全:Phase1-A2 接收侧硬上限 —— 对端完全可控,不加限制可被内存 DoS / 压缩炸弹打爆标签页。
+const MAX_FILE_BYTES = 200 * 1024 * 1024;      // 单文件/归档原始大小上限
+const MAX_VOLUMES = 4096;                      // 分卷数上限(拒绝 new Array(4e9))
+const MAX_VOLUME_B64_LEN = 1024 * 1024;        // 单分卷 base64 字符串长度上限(256KB 原始 ≈ 342KB b64)
+const MAX_TRANSFERS = 16;                      // 同时在途传输数上限
+const MAX_INFLATE_BYTES = 512 * 1024 * 1024;   // 解压后体积上限(压缩炸弹防护)
+const MAX_ARCHIVE_FILES = 512;                 // 归档内文件数上限
+
 // File transfer state management
 // 文件传输状态管理
 window.fileTransfers = new Map();
@@ -41,7 +49,11 @@ function base64ToArrayBuffer(base64) {
 // Generate unique file ID
 // 生成唯一文件ID
 function generateFileId() {
-	return 'file_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+	// 安全:Phase1-A2 原 Math.random 可被预测/碰撞(用于传输状态键),改用 CSPRNG
+	const rnd = new Uint8Array(16);
+	crypto.getRandomValues(rnd);
+	const hex = Array.from(rnd, b => b.toString(16).padStart(2, '0')).join('');
+	return 'file_' + Date.now().toString(36) + '_' + hex;
 }
 
 // Calculate SHA-256 hash for data integrity verification
@@ -214,37 +226,38 @@ async function decompressVolumesToFile(volumes, fileName, originalHash = null) {
 				// Decompress
 		return new Promise((resolve, reject) => {
 			inflate(compressed, async (err, decompressed) => {
-				if (err) {
-					reject(err);
-					return;
-				}
-				
-				// Verify hash if provided
-				if (originalHash) {
-					try {
+				// 安全:Phase1-A2/P2-21 回调是 async,内部抛错外层 try/catch 捕不到 → Promise 永不 settle。
+				// 这里统一 try/catch 转 reject,并加解压体积上限(压缩炸弹)。
+				try {
+					if (err) { reject(err); return; }
+					if (decompressed.length > MAX_INFLATE_BYTES) {
+						reject(new Error('解压结果超过上限(疑似压缩炸弹)')); return;
+					}
+
+					// Verify hash if provided
+					if (originalHash) {
 						const calculatedHash = await calculateHash(decompressed);
 						if (calculatedHash !== originalHash) {
-							reject(new Error('File integrity check failed: hash mismatch'));
-							return;
+							reject(new Error('File integrity check failed: hash mismatch')); return;
 						}
-					} catch (hashError) {
-						reject(new Error('File integrity check failed: ' + hashError.message));
-						return;
 					}
+
+					// Create blob and download
+					const blob = new Blob([decompressed]);
+					const url = URL.createObjectURL(blob);
+					const a = document.createElement('a');
+					a.href = url;
+					a.download = fileName;
+					document.body.appendChild(a);
+					a.click();
+					document.body.removeChild(a);
+					// 安全:同步 revoke 会让 Firefox/Safari 取消下载;延迟释放
+					setTimeout(() => URL.revokeObjectURL(url), 10000);
+
+					resolve();
+				} catch (e) {
+					reject(e);
 				}
-				
-				// Create blob and download
-				const blob = new Blob([decompressed]);
-				const url = URL.createObjectURL(blob);
-				const a = document.createElement('a');
-				a.href = url;
-				a.download = fileName;
-				document.body.appendChild(a);
-				a.click();
-				document.body.removeChild(a);
-				URL.revokeObjectURL(url);
-				
-				resolve();
 			});
 		});
 	} catch (error) {
@@ -274,65 +287,71 @@ async function decompressArchiveToFiles(volumes, fileManifest, archiveHash = nul
 		// Decompress archive
 		return new Promise((resolve, reject) => {
 			inflate(compressed, async (err, decompressed) => {
-				if (err) {
-					reject(err);
-					return;
-				}
-				
-				// Verify archive hash if provided
-				if (archiveHash) {
-					try {
+				// 安全:Phase1-A2/P2-21 回调内所有异常转 reject(否则 Promise 永久挂起),
+				// 并对攻击者可控的长度字段做越界校验(原实现会抛 RangeError / 读出垃圾数据)。
+				try {
+					if (err) { reject(err); return; }
+					if (decompressed.length > MAX_INFLATE_BYTES) {
+						reject(new Error('解压结果超过上限(疑似压缩炸弹)')); return;
+					}
+					if (!Array.isArray(fileManifest) || fileManifest.length > MAX_ARCHIVE_FILES) {
+						reject(new Error('归档清单条目异常')); return;
+					}
+
+					// Verify archive hash if provided
+					if (archiveHash) {
 						const calculatedHash = await calculateHash(decompressed);
 						if (calculatedHash !== archiveHash) {
-							reject(new Error('Archive integrity check failed: hash mismatch'));
-							return;
+							reject(new Error('Archive integrity check failed: hash mismatch')); return;
 						}
-					} catch (hashError) {
-						reject(new Error('Archive integrity check failed: ' + hashError.message));
-						return;
 					}
+
+					// Extract files from archive
+					let dataOffset = 0;
+					const extractedFiles = [];
+					for (const fileInfo of fileManifest) {
+						// Read file metadata: [name_length(4)][name][size(8)][data]
+						if (dataOffset + 4 > decompressed.length) throw new Error('归档结构越界(nameLength)');
+						const nameLength = new DataView(decompressed.buffer, decompressed.byteOffset + dataOffset, 4).getUint32(0, true);
+						dataOffset += 4;
+						if (nameLength > 1024 || dataOffset + nameLength + 8 > decompressed.length) throw new Error('文件名长度非法或越界');
+
+						const nameBytes = decompressed.slice(dataOffset, dataOffset + nameLength);
+						let fileName = new TextDecoder().decode(nameBytes);
+						dataOffset += nameLength;
+
+						// Use DataView to read BigUint64 safely
+						const fileSize = Number(new DataView(decompressed.buffer, decompressed.byteOffset + dataOffset, 8).getBigUint64(0, true));
+						dataOffset += 8;
+						if (!Number.isSafeInteger(fileSize) || fileSize < 0 || dataOffset + fileSize > decompressed.length) throw new Error('文件大小非法或越界');
+
+						const fileData = decompressed.slice(dataOffset, dataOffset + fileSize);
+						dataOffset += fileSize;
+
+						// 安全:净化文件名(去路径分隔符与控制字符),避免落盘到意外路径
+						fileName = fileName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 255) || 'file';
+
+						// Create and download file
+						const blob = new Blob([fileData]);
+						const url = URL.createObjectURL(blob);
+						const a = document.createElement('a');
+						a.href = url;
+						a.download = fileName;
+						document.body.appendChild(a);
+						a.click();
+						document.body.removeChild(a);
+						setTimeout(() => URL.revokeObjectURL(url), 10000);
+
+						extractedFiles.push(fileName);
+
+						// Add small delay between downloads to avoid overwhelming the browser
+						await new Promise(r => setTimeout(r, 100));
+					}
+
+					resolve(extractedFiles);
+				} catch (e) {
+					reject(e);
 				}
-						// Extract files from archive
-				let dataOffset = 0;
-				const extractedFiles = [];
-						for (const fileInfo of fileManifest) {
-					// Read file metadata: [name_length(4)][name][size(8)][data]
-					const nameLengthBytes = decompressed.slice(dataOffset, dataOffset + 4);
-					const nameLengthView = new DataView(nameLengthBytes.buffer);
-					const nameLength = nameLengthView.getUint32(0, true); // little endian
-					dataOffset += 4;
-					
-					const nameBytes = decompressed.slice(dataOffset, dataOffset + nameLength);
-					const fileName = new TextDecoder().decode(nameBytes);
-					dataOffset += nameLength;
-					
-					// Use DataView to read BigUint64 safely
-					const fileSizeBytes = decompressed.slice(dataOffset, dataOffset + 8);
-					const fileSizeView = new DataView(fileSizeBytes.buffer);
-					const fileSize = Number(fileSizeView.getBigUint64(0, true)); // little endian
-					dataOffset += 8;
-					
-					const fileData = decompressed.slice(dataOffset, dataOffset + fileSize);
-					dataOffset += fileSize;
-					
-					// Create and download file
-					const blob = new Blob([fileData]);
-					const url = URL.createObjectURL(blob);
-					const a = document.createElement('a');
-					a.href = url;
-					a.download = fileName;
-					document.body.appendChild(a);
-					a.click();
-					document.body.removeChild(a);
-					URL.revokeObjectURL(url);
-					
-					extractedFiles.push(fileName);
-					
-					// Add small delay between downloads to avoid overwhelming the browser
-					await new Promise(resolve => setTimeout(resolve, 100));
-				}
-				
-				resolve(extractedFiles);
 			});
 		});
 	} catch (error) {
@@ -347,7 +366,8 @@ export function setupFileSend({
 	inputSelector,
 	attachBtnSelector,
 	fileInputSelector,
-	onSend
+	onSend,
+	getSenderSnapshot
 }) {
 	const attachBtn = document.querySelector(attachBtnSelector);
 	
@@ -359,13 +379,15 @@ export function setupFileSend({
 			e.stopPropagation();
 			
 			showFileUploadModal(async (files) => {
-				// 传递 userName 给 onSend
-				const userName = window.roomsData && window.activeRoomIndex >= 0
-					? (window.roomsData[window.activeRoomIndex]?.myUserName || '')
-					: '';
+				// 安全:Phase1-D 在"确认发送"这一刻快照房间实例,后续全部分卷绑定它。
+				// 原来每批分卷都重读 activeRoomIndex → 传输途中切换房间会把剩余分卷
+				// 发给新房间(跨房间内容泄露)。同时顺带修 P2-23:window.roomsData 从未赋值
+				// 导致文件发送者恒显示 Anonymous。
+				const snapshot = (typeof getSenderSnapshot === 'function') ? getSenderSnapshot() : null;
+				const userName = (snapshot && snapshot.myUserName) || '';
 				await handleFilesUpload(files, (msg) => {
-					// 合并 userName 字段
-					onSend({ ...msg, userName });
+					// 返回 false 表示房间已失效 → sendVolumes 立即中止
+					return onSend({ ...msg, userName }, snapshot);
 				});
 			});
 		});
@@ -492,10 +514,15 @@ async function sendVolumes(fileId, volumes, onSend, updateProgress, fileName) {
 	function sendNextBatch() {
 		if (currentVolume >= volumes.length) {
 			// 发送完成消息
-			onSend({
+			// 安全:Phase1-D 房间失效则不再发完成消息,标记失败
+			if (onSend({
 				type: 'file_complete',
 				fileId
-			});
+			}) === false) {
+				fileTransfer.status = 'failed';
+				updateFileProgress(fileId);
+				return;
+			}
 			
 			fileTransfer.status = 'completed';
 			updateFileProgress(fileId);
@@ -518,7 +545,13 @@ async function sendVolumes(fileId, volumes, onSend, updateProgress, fileName) {
 		}
 		
 		// 发送批次中的所有分卷
-		batch.forEach(volumeMsg => onSend(volumeMsg));
+		// 安全:Phase1-D 任一分卷返回 false(房间已失效)→ 立即中止,绝不把剩余内容发到别处
+		const results = batch.map(volumeMsg => onSend(volumeMsg));
+		if (results.some(r => r === false)) {
+			fileTransfer.status = 'failed';
+			updateFileProgress(fileId);
+			return;
+		}
 		
 		// 更新发送进度
 		fileTransfer.sentVolumes = batchEnd;
@@ -632,7 +665,17 @@ export function handleFileMessage(message, isPrivate = false) {
 // 处理文件开始消息
 function handleFileStart(message, isPrivate) {
 	const { fileId, fileName, originalSize, compressedSize, totalVolumes, originalHash, archiveHash, fileCount, fileManifest, isArchive, userName } = message;
-	
+
+	// 安全:Phase1-A2 全部字段来自对端,必须校验后再分配内存
+	if (typeof fileId !== 'string' || fileId.length === 0 || fileId.length > 128) return;
+	if (!Number.isInteger(totalVolumes) || totalVolumes < 1 || totalVolumes > MAX_VOLUMES) return;
+	if (!Number.isFinite(originalSize) || originalSize < 0 || originalSize > MAX_FILE_BYTES) return;
+	if (typeof fileName !== 'string' || fileName.length > 512) return;
+	if (isArchive && (!Array.isArray(fileManifest) || fileManifest.length > MAX_ARCHIVE_FILES)) return;
+	// 禁止覆盖在途传输(防 fileId 抢占/投毒),并限制同时在途数量
+	if (window.fileTransfers.has(fileId)) return;
+	if (window.fileTransfers.size >= MAX_TRANSFERS) return;
+
 	const fileTransfer = {
 		fileId,
 		fileName,
@@ -641,6 +684,7 @@ function handleFileStart(message, isPrivate) {
 		totalVolumes,
 		receivedVolumes: new Set(),
 		volumeData: new Array(totalVolumes),
+		receivedBytes: 0,
 		status: 'receiving',
 		originalHash,
 		archiveHash,
@@ -649,7 +693,7 @@ function handleFileStart(message, isPrivate) {
 		isArchive,
 		userName // 记录发送者名字
 	};
-	
+
 	window.fileTransfers.set(fileId, fileTransfer);
 	
 	// 添加文件消息到聊天
@@ -686,12 +730,23 @@ function handleFileStart(message, isPrivate) {
 function handleFileVolume(message) {
 	const { fileId, volumeIndex, volumeData } = message;
 	const transfer = window.fileTransfers.get(fileId);
-	
+
 	if (!transfer) return;
-	
+
+	// 安全:Phase1-A2 索引必须是 [0,totalVolumes) 的整数;分卷长度受限;重复分卷丢弃
+	if (!Number.isInteger(volumeIndex) || volumeIndex < 0 || volumeIndex >= transfer.totalVolumes) return;
+	if (typeof volumeData !== 'string' || volumeData.length > MAX_VOLUME_B64_LEN) return;
+	if (transfer.receivedVolumes.has(volumeIndex)) return;
+
 	transfer.receivedVolumes.add(volumeIndex);
 	transfer.volumeData[volumeIndex] = volumeData;
-	
+	transfer.receivedBytes = (transfer.receivedBytes || 0) + volumeData.length;
+	// 累计超预算(声明大小不可信)→ 直接放弃该传输,防止内存被打满
+	if (transfer.receivedBytes > MAX_FILE_BYTES * 2) {
+		window.fileTransfers.delete(fileId);
+		return;
+	}
+
 	updateFileProgress(fileId);
 }
 
@@ -702,12 +757,13 @@ function handleFileComplete(message) {
 	const transfer = window.fileTransfers.get(fileId);
 	
 	if (!transfer) return;
-	
-	// 检查是否所有分卷都已接收
-	if (transfer.receivedVolumes.size === transfer.totalVolumes) {
-		transfer.status = 'completed';
-		updateFileProgress(fileId);
+
+	// 安全:Phase1-A2 必须 0..totalVolumes-1 全部到齐;仅比"个数"会放过 {5,7} 这类空洞索引
+	for (let i = 0; i < transfer.totalVolumes; i++) {
+		if (!transfer.receivedVolumes.has(i)) return;
 	}
+	transfer.status = 'completed';
+	updateFileProgress(fileId);
 }
 
 // Download file from volumes
@@ -726,6 +782,11 @@ export async function downloadFile(fileId) {
 			await decompressVolumesToFile(transfer.volumeData, transfer.fileName, transfer.originalHash);
 			// 删除系统提示
 		}
+		// 安全:Phase1-A2 下载成功后释放分卷内存(原来从不清理,可被反复发送打满标签页)
+		transfer.volumeData = [];
+		transfer.receivedVolumes = new Set();
+		transfer.status = 'downloaded';
+		window.fileTransfers.delete(fileId);
 	} catch (error) {
 		console.error('Download error:', error);
 		window.addSystemMsg(`Failed to download: ${error.message}`);

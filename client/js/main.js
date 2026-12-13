@@ -285,8 +285,18 @@ window.addEventListener('DOMContentLoaded', () => {
 		inputSelector: '.input-message-input', // 消息输入框选择器 / Message input selector
 		attachBtnSelector: '.chat-attach-btn', // 附件按钮选择器 / Attach button selector
 		fileInputSelector: '.new-message-wrapper input[type="file"]', // 文件输入框选择器 / File input selector
-		onSend: (message) => {
+		// 安全:Phase1-D 发起传输时快照当前房间实例(供 setupFileSend 绑定全部分卷)
+		getSenderSnapshot: () => {
 			const rd = roomsData[activeRoomIndex];
+			return (rd && rd.chat) ? rd : null;
+		},
+		onSend: (message, snapshot) => {
+			// 安全:Phase1-D 必须用发起传输时快照的房间;原来每批都重读 activeRoomIndex,
+			// 传输途中切换房间会把剩余分卷发给新房间(跨房间内容泄露)。
+			const rd = snapshot || roomsData[activeRoomIndex];
+			// 房间已退出/连接已断 → 返回 false,sendVolumes 立即中止后续分卷
+			if (!rd || !rd.chat) return false;
+			if (typeof rd.chat.isOpen === 'function' && !rd.chat.isOpen()) return false;
 			if (rd && rd.chat) {
 				const userName = rd.myUserName || '';
 				const msgWithUser = { ...message, userName };
@@ -318,7 +328,9 @@ window.addEventListener('DOMContentLoaded', () => {
 						addMsg(msgWithUser, false, 'file');
 					}
 				}
-			}		}
+			}
+			return true;
+		}
 	});
 
 
