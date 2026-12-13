@@ -720,10 +720,36 @@ export function autofillRoomPwd(formPrefix = '') {
 		window.history.replaceState({}, '', location.pathname + location.search);
 	}
 
-	// 分享链接进入:主页面直接自动进入房间(随机用户名),无需再点"确定"
+	// 安全:P2-25 分享链接不再静默进房 —— 先进确认框,让用户看到房间名再决定。
+	// 房间名来自链接(对端可控),一律用 textContent 写入,绝不拼进 innerHTML。
 	if (roomValue && formPrefix === '' && window.joinRoom) {
 		const user = '用户-' + randHex(2);
-		setTimeout(() => { window.joinRoom(user, roomValue, pwdValue, null, null) }, 0);
+		setTimeout(() => {
+			const { overlay, close } = modalShell(`
+				<h1 class="q-modal-head">🔗 分享链接邀请</h1>
+				<p class="q-body">这个链接邀请你加入以下加密房间:</p>
+				<div class="q-info">
+					<div class="q-info-row"><span class="ic">💬</span><span class="share-room-name"></span></div>
+					<div class="q-info-row"><span class="ic">🔑</span><span class="share-room-pwd"></span></div>
+				</div>
+				<p class="q-body">房间名与密码都来自链接,不是你主动输入的。请确认链接来源可信后再加入。</p>
+				<div class="q-modal-actions">
+					<button class="q-cancel q-btn q-btn-ghost">${t('quantum.cancel', '取消')}</button>
+					<button class="q-join q-btn q-btn-primary">加入房间</button>
+				</div>
+			`);
+			const nameEl = overlay.querySelector('.share-room-name');
+			if (nameEl) nameEl.textContent = roomValue;
+			const pwdEl = overlay.querySelector('.share-room-pwd');
+			if (pwdEl) pwdEl.textContent = pwdValue ? '已附带房间密码' : '此房间无需密码';
+			const cancelBtn = overlay.querySelector('.q-cancel');
+			if (cancelBtn) cancelBtn.addEventListener('click', close);
+			const joinBtn = overlay.querySelector('.q-join');
+			if (joinBtn) joinBtn.addEventListener('click', () => {
+				close();
+				window.joinRoom(user, roomValue, pwdValue, null, null);
+			});
+		}, 0);
 	}
 }
 
