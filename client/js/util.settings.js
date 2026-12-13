@@ -28,15 +28,24 @@ const DEFAULT_SETTINGS = {
 	// Note: We don't set a default language, let the system auto-detect browser language
 };
 
+// 安全:P2-19 localStorage 在隐私模式/企业策略下会抛 SecurityError,而 initSettings() 在模块顶层调用,
+// 一旦抛错整个 main.js 求值中断 → 页面白屏。统一用安全包装。
+const LS = {
+	get(k) { try { return localStorage.getItem(k) } catch (e) { return null } },
+	set(k, v) { try { localStorage.setItem(k, v); return true } catch (e) { return false } }
+};
+
 // Load settings from localStorage
 // 从 localStorage 加载设置
 function loadSettings() {
-	let s = localStorage.getItem('settings');
+	let s = {};
 	try {
-		s = s ? JSON.parse(s) : {}
+		const raw = LS.get('settings');
+		s = raw ? JSON.parse(raw) : {}
 	} catch {
 		s = {}
 	}
+	if (!s || typeof s !== 'object' || Array.isArray(s)) s = {};
 	return {
 		...DEFAULT_SETTINGS,
 		...s
@@ -52,12 +61,14 @@ function saveSettings(settings) {
 		theme,
 		language
 	} = settings;
-	localStorage.setItem('settings', JSON.stringify({
+	if (!LS.set('settings', JSON.stringify({
 		notify,
 		sound,
 		theme,
 		language
-	}))
+	}))) {
+		window.addSystemMsg && window.addSystemMsg('设置保存失败：浏览器存储不可用或已满');
+	}
 }
 
 // Apply settings to the document
@@ -471,7 +482,9 @@ const MAX_NOTIFY_TEXT_LEN = 100;
 // Truncate text for notifications
 // 截断通知文本
 function truncateText(text) {
-	return text.length > MAX_NOTIFY_TEXT_LEN ? text.slice(0, MAX_NOTIFY_TEXT_LEN) + '...' : text
+	// 安全:P2-27 text 可能来自对端可控对象(图片/文件消息的 d),非字符串会抛 TypeError 中断消息处理
+	const s = (typeof text === 'string') ? text : (text == null ? '' : String(text));
+	return s.length > MAX_NOTIFY_TEXT_LEN ? s.slice(0, MAX_NOTIFY_TEXT_LEN) + '...' : s
 }
 
 // Play sound notification

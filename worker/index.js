@@ -70,8 +70,10 @@ export class ChatRoom {  constructor(state, env) {
       debug: false
     };
     
-    // Initialize RSA key pair
-    this.initRSAKeyPair();
+    // 安全:P2-13 用单一 Promise 收敛初始化。构造函数与 fetch 若并发各跑一次
+    // initRSAKeyPair,会生成两套 RSA 密钥:客户端可能拿到 #1 的公钥,而消息用 #2 的私钥签名
+    // → 验签必失败 → 用户静默永远进不了房间。
+    this.keyPairReady = this.initRSAKeyPair();
   }
 
   async initRSAKeyPair() {
@@ -149,8 +151,11 @@ export class ChatRoom {  constructor(state, env) {
     }
 
     // Ensure RSA keys are initialized
+    // 安全:P2-13 先等待构造函数发起的初始化;仅当其失败(keyPair 仍为空)才重试一次
+    await this.keyPairReady;
     if (!this.keyPair) {
-      await this.initRSAKeyPair();
+      this.keyPairReady = this.initRSAKeyPair();
+      await this.keyPairReady;
     }
 
     const webSocketPair = new WebSocketPair();
@@ -166,9 +171,9 @@ export class ChatRoom {  constructor(state, env) {
   }  // WebSocket connection event handler
   async handleSession(connection) {    connection.accept();
 
-    // 清理旧连接
-    await this.cleanupOldConnections();
-
+    // 安全:P2-14 清理不再放在最前面。cleanupOldConnections 内部有 storage I/O(await),
+    // 若在此期间连接立即断开,close 事件会因监听器尚未注册而丢失 → client 记录永久泄漏、
+    // 密钥轮换永不触发。改为:先建记录并注册监听器,最后再做清理。
     const clientId = generateClientId();
 
     if (!clientId || this.clients[clientId]) {
@@ -347,6 +352,13 @@ export class ChatRoom {  constructor(state, env) {
         delete(this.clients[clientId]);
       }
     });
+
+    // 安全:P2-14 监听器已全部注册后再做清理(此处 await 不会丢失 close 事件)
+    try {
+      await this.cleanupOldConnections();
+    } catch (e) {
+      logEvent('cleanup-old-connections', e, 'error');
+    }
   }
   // Process encrypted messages
   processEncryptedMessage(clientId, message) {

@@ -76,7 +76,7 @@ class AegisChat {
 			kemReady: false,         // liboqs-wasm 是否已加载就绪
 			loadReason: '',          // 未就绪原因(用于如实上报,绝不谎称已后量子)
 			generation: 0,           // 重协商代号,防旧握手被重放"降级"
-			perPeer: {},             // clientId -> { suite, floor }
+			perPeer: Object.create(null),             // clientId -> { suite, floor }
 		};
 		// 真实 ML-KEM 实例(开启后量子且模块就绪时填充)
 		this.kemImpl = null;
@@ -92,7 +92,9 @@ class AegisChat {
 		this.connection = null;
 		this.reconnect = null;
 		this.ping = null;
-		this.channel = {};
+		// 安全:P2-7 用无原型对象。serverDecrypted.c 由服务器提供,若为 '__proto__'/'constructor',
+		// 普通对象会取到 Object.prototype 并被写入 peerIdPub,随后 for...in 把继承属性枚举成"成员"。
+		this.channel = Object.create(null);
 		this.setCredentials = this.setCredentials.bind(this);
 		this.connect = this.connect.bind(this);
 		this.destruct = this.destruct.bind(this);
@@ -144,7 +146,9 @@ class AegisChat {
 		this.stopPing();
 		this.serverKeys = null;
 		this.serverShared = null;
-		this.channel = {};
+		// 安全:P2-7 用无原型对象。serverDecrypted.c 由服务器提供,若为 '__proto__'/'constructor',
+		// 普通对象会取到 Object.prototype 并被写入 peerIdPub,随后 for...in 把继承属性枚举成"成员"。
+		this.channel = Object.create(null);
 		this._restoreQuantumIntent();
 		try {
 			this.connection = new WebSocket(this.config.wsAddress);
@@ -198,7 +202,9 @@ class AegisChat {
 			this.logEvent('destruct', error, 'error')
 		}
 		this.connection = null;
-		this.channel = {};
+		// 安全:P2-7 用无原型对象。serverDecrypted.c 由服务器提供,若为 '__proto__'/'constructor',
+		// 普通对象会取到 Object.prototype 并被写入 peerIdPub,随后 for...in 把继承属性枚举成"成员"。
+		this.channel = Object.create(null);
 		return (true)
 	}
 
@@ -376,7 +382,9 @@ class AegisChat {
 				}
 				this.channel[serverDecrypted.c].peerIdPub = pkg.idPub || null;
 				this.channel[serverDecrypted.c].identityVerified = (pkg.status === 'verified');
-				const _xssHex = this.channel[serverDecrypted.c].keys.derive(this.clientEc.keyFromPublic(pkg.xpub, 'hex').getPublic()).toString('hex').padEnd(64, '8').substr(0, 64);
+				// 安全:P2-9 bn.js 的 toString('hex') 会剥掉前导零,必须 padStart 补 0。
+				// 原 padEnd(64,'8') 在首字节为 0(概率 1/256)时会把共享秘密最后一字节覆盖成常量 0x88。
+				const _xssHex = this.channel[serverDecrypted.c].keys.derive(this.clientEc.keyFromPublic(pkg.xpub, 'hex').getPublic()).toString('hex').padStart(64, '0').substr(0, 64);
 				// 缓存原始 X25519 秘密(hex),供 PQ 混合密钥派生复用(不参与 password 的 xorHex)
 				this.channel[serverDecrypted.c].xssHex = _xssHex;
 				this.channel[serverDecrypted.c].peerXpk = pkg.xpub;
