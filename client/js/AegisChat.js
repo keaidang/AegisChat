@@ -389,7 +389,7 @@ class AegisChat {
 				return
 			}
 			// ---- PQ 协商控制消息(在既有会话密钥保护下交换)----
-			if (clientDecrypted.a === 'pq' || clientDecrypted.a === 'pqct' || clientDecrypted.a === 'pqok') {
+			if (clientDecrypted.a === 'pq' || clientDecrypted.a === 'pqct' || clientDecrypted.a === 'pqok' || clientDecrypted.a === 'pqoff') {
 				this.handlePqMessage(serverDecrypted.c, clientDecrypted)
 				return
 			}
@@ -898,7 +898,8 @@ class AegisChat {
 			return { ok: false, reason: 'downgrade_requires_local_authorization' }
 		}
 		this.quantum.requested = false;
-		try { localStorage.removeItem(this._pqIntentKey()) } catch (e) { /* ignore */ }
+		this.quantum.pqOnly = false; // 关闭后量子=完全回经典,不再发占位
+		try { localStorage.removeItem(this._pqIntentKey()); localStorage.removeItem(this._pqIntentKey() + '_only') } catch (e) { /* ignore */ }
 		// 先通知已激活 PQ 的对端同步降级(用当前 pqKey 加密),再本地回退
 		for (const clientId in this.channel) {
 			if (this.channel[clientId].pqState === 'active') {
