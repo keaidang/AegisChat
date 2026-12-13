@@ -87,6 +87,7 @@ import {	renderUserList,       // 渲染用户列表 / Render user list
 window.config = {
 	wsAddress: `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`, // WebSocket 服务器地址 / WebSocket server address
 	//wsAddress: `wss://crypt.works`,
+	sourceUrl: '/source/',   // 源码审计页地址;改用独立域名时改成如 'https://source.x.cg.ax/'
 	debug: true                       // 是否开启调试模式 / Enable debug mode
 };
 
@@ -133,6 +134,9 @@ window.addEventListener('DOMContentLoaded', () => {
 	if (qsPublic) qsPublic.onclick = () => quickStartPublic();
 	const qsEnc = document.getElementById('qs-encrypted');
 	if (qsEnc) qsEnc.onclick = () => quickStartEncrypted();
+	// 页脚源码链接可配置 / configurable source-audit link
+	const srcLink = document.getElementById('source-link');
+	if (srcLink && window.config && window.config.sourceUrl) srcLink.href = window.config.sourceUrl;
 	// 阻止用户输入用户名、房间名和密码时输入空格
 	// Prevent space input for username, room name, and password fields
 	preventSpaceInput($id('userName'));

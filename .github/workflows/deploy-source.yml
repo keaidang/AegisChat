@@ -1,0 +1,49 @@
+name: Deploy Source Audit Page
+
+# 可选:自动把源码审计页构建并部署到 Cloudflare Pages(aegischat-source)。
+# 需在仓库 Secrets 配置: CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID。
+# 若不想用 CI,可本地执行: npm run build && npm run deploy:source
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'client/**'
+      - 'worker/**'
+      - 'server/**'
+      - 'scripts/**'
+      - 'source-page/**'
+      - 'source-page.config.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.js'
+      - '.github/workflows/deploy-source.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install deps
+        run: npm ci
+
+      - name: Build chat app (for deployedAssets hashes)
+        run: npm run build
+
+      - name: Build source audit page (version = date)
+        run: node scripts/build-source-page.mjs --version "$(date -u +%Y-%m-%d)" --deployed dist --yes
+
+      - name: Deploy to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler pages deploy dist-source --project-name aegischat-source
