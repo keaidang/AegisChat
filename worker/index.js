@@ -1,5 +1,13 @@
 import { generateClientId, encryptMessage, decryptMessage, logEvent, isString, isObject, getTime } from './utils.js';
 
+// 安全:P1-2/P1-3 硬上限 + 限速,防止单连接/大房间把共享 DO(128MB/单线程)拖垮。
+// 说明:文件传输实测约 50 条/秒(batchSize=5 / 100ms),故限速须放行该速率。
+const MAX_CLIENTS = 200;          // 全站并发连接数上限
+const MAX_ROOM_SIZE = 30;         // 单房间成员上限(成员列表广播是 O(N²),且通道广播体积随人数线性增长)
+const MAX_MSG_BYTES = 8 * 1024 * 1024;  // 单条消息字节上限(按 UTF-8 字节,非字符数)
+const RATE_PER_SEC = 60;          // 每连接每秒补充令牌数(> 文件传输 50/s)
+const RATE_BURST = 120;           // 突发容量
+
 // 安全:P1-5 统一安全响应头。script/style 暂留 'unsafe-inline'(index.html 首屏内联脚本 +
 // 少量内联 onclick/style),已阻断远程脚本、object 嵌入、frame 劫持;待 P2-26 内联治理后再收紧。
 const SECURITY_HEADERS = {
@@ -168,13 +176,21 @@ export class ChatRoom {  constructor(state, env) {
       return;
     }
 
+    // 安全:P1-2 全站连接数硬上限,超出直接拒绝
+    if (Object.keys(this.clients).length >= MAX_CLIENTS) {
+      this.closeConnection(connection);
+      return;
+    }
+
     logEvent('connection', clientId, 'debug');    // Store client information
     this.clients[clientId] = {
       connection: connection,
       seen: getTime(),
       key: null,
       shared: null,
-      channel: null
+      channel: null,
+      tokens: RATE_BURST,
+      lastRefill: getTime()
     };
 
     // Send RSA public key
@@ -199,6 +215,21 @@ export class ChatRoom {  constructor(state, env) {
       if (message === 'ping') {
         this.sendMessage(connection, 'pong');
         return;
+      }
+
+      // 安全:P1-2 令牌桶限速。放行文件传输(约 50 条/秒),但拦住持续洪泛。
+      {
+        const c = this.clients[clientId];
+        const now = getTime();
+        const elapsed = Math.max(0, now - (c.lastRefill || now));
+        c.tokens = Math.min(RATE_BURST, (typeof c.tokens === 'number' ? c.tokens : RATE_BURST) + (elapsed / 1000) * RATE_PER_SEC);
+        c.lastRefill = now;
+        if (c.tokens < 1) {
+          logEvent('rate-limit', clientId, 'error');
+          this.closeConnection(connection);
+          return;
+        }
+        c.tokens -= 1;
       }
 
       logEvent('message', [clientId, message], 'debug');      // Handle key exchange
@@ -264,7 +295,14 @@ export class ChatRoom {  constructor(state, env) {
       }
 
       // Handle encrypted messages
-      if (this.clients[clientId].shared && message.length <= (8 * 1024 * 1024)) {
+      // 安全:P1-2 按 UTF-8 字节(非字符数)判定上限;超限显式断开而非静默丢弃
+      if (this.clients[clientId].shared) {
+        const byteLen = new TextEncoder().encode(message).length;
+        if (byteLen > MAX_MSG_BYTES) {
+          logEvent('message-too-large', [clientId, byteLen], 'error');
+          this.closeConnection(connection);
+          return;
+        }
         this.processEncryptedMessage(clientId, message);
       }
     });    // Handle connection close
@@ -347,6 +385,14 @@ export class ChatRoom {  constructor(state, env) {
 
     try {
       const channel = decrypted.p;
+
+      // 安全:P1-3 房间人数硬上限 —— 成员列表广播是 O(N²),通道广播体积随人数线性增长
+      const existing = this.channels[channel];
+      if (existing && existing.length >= MAX_ROOM_SIZE) {
+        logEvent('room-full', [clientId, channel], 'error');
+        this.closeConnection(this.clients[clientId].connection);
+        return;
+      }
 
       this.clients[clientId].channel = channel;
 
