@@ -131,6 +131,7 @@ class AegisChat {
 		this.serverKeys = null;
 		this.serverShared = null;
 		this.channel = {};
+		this._restoreQuantumIntent();
 		try {
 			this.connection = new WebSocket(this.config.wsAddress);
 			this.connection.onopen = this.onOpen;
@@ -679,6 +680,29 @@ class AegisChat {
 		}
 	}
 
+	// 房间级 PQ 意图持久化:同一用户再进同一房间自动恢复抗量子
+	_pqIntentKey() {
+		return 'nodecrypt_pq_' + ((this.credentials && this.credentials.channel) || '')
+	}
+
+	_restoreQuantumIntent() {
+		try {
+			if (localStorage.getItem(this._pqIntentKey()) === '1') {
+				this.quantum.requested = true;
+				ensureKem().then((res) => {
+					if (res && res.available) {
+						this.kemImpl = res.impl;
+						this.quantum.kemReady = true;
+						this.quantum.loadReason = '';
+						this.emitQuantum({ phase: 'restored' })
+					}
+				}).catch(() => {})
+			}
+		} catch (e) {
+			/* ignore */
+		}
+	}
+
 	// 返回本房间量子协商汇总,供 UI 渲染徽章/告警。
 	getQuantumStatus(extra) {
 		const peers = Object.values(this.quantum.perPeer);
@@ -718,6 +742,7 @@ class AegisChat {
 		this.quantum.kemReady = true;
 		this.quantum.loadReason = '';
 		this.kemImpl = res.impl;
+		try { localStorage.setItem(this._pqIntentKey(), '1') } catch (e) { /* ignore */ }
 		// 对已建立的会话就地发起 PQ 协商(保留经典会话,不中断)
 		this.beginPqOnExistingPeers();
 		this.emitQuantum({ phase: 'ready', ok: true });
@@ -732,6 +757,7 @@ class AegisChat {
 			return { ok: false, reason: 'downgrade_requires_local_authorization' }
 		}
 		this.quantum.requested = false;
+		try { localStorage.removeItem(this._pqIntentKey()) } catch (e) { /* ignore */ }
 		this.revertPq();
 		this.emitQuantum({ phase: 'disabled' });
 		return { ok: true }
@@ -744,7 +770,9 @@ class AegisChat {
 			if (ch.xssHex) {
 				ch.shared = Buffer.from(this.xorHex(ch.xssHex, this.credentials.password), 'hex');
 			}
+			if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
 			ch.pqState = null;
+			ch.helloReplied = false;
 			ch.pqKey = null;
 			ch.ssOut = null;
 			ch.ssIn = null;
@@ -765,7 +793,9 @@ class AegisChat {
 			ch.shared = null;
 			ch.suite = null;
 			// 清理 PQ 协商残留状态
+			if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
 			ch.pqState = null;
+			ch.helloReplied = false;
 			ch.pqKey = null;
 			ch.ssOut = null;
 			ch.ssIn = null;
@@ -838,22 +868,36 @@ class AegisChat {
 
 	beginPq(clientId) {
 		const ch = this.channel[clientId];
-		if (!ch || !ch.shared || ch.pqState) return;
-		ch.pqState = 'start';
+		if (!ch || !ch.shared || !this.kemImpl) return;
 		(async () => {
 			try {
 				await this.ensureKemKeys(ch);
-				this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub })
+				this._pqSendHello(clientId, ch)
 			} catch (error) {
-				ch.pqState = null;
 				this.logEvent('beginPq', error, 'error')
 			}
 		})()
 	}
 
+	// 发送本端 kemPub hello,并在未激活前定时重试(抗消息丢失/时序)
+	_pqSendHello(clientId, ch) {
+		if (ch.pqState === 'active') return;
+		this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub });
+		if (!ch.pqRetry) {
+			let tries = 0;
+			ch.pqRetry = setInterval(() => {
+				if (!this.channel[clientId] || this.channel[clientId].pqState === 'active') {
+					clearInterval(ch.pqRetry); ch.pqRetry = null; return
+				}
+				if (++tries > 8) { clearInterval(ch.pqRetry); ch.pqRetry = null; return }
+				this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub })
+			}, 2500)
+		}
+	}
+
 	beginPqOnExistingPeers() {
 		for (const clientId in this.channel) {
-			if (this.channel[clientId].shared && this.channel[clientId].username && !this.channel[clientId].pqState) {
+			if (this.channel[clientId].shared && this.channel[clientId].username) {
 				this.beginPq(clientId)
 			}
 		}
@@ -866,6 +910,11 @@ class AegisChat {
 			if (msg.a === 'pq') {
 				await this.ensureKemKeys(ch);
 				ch.peerKemPub = msg.k;
+				// 关键:回发一次本端 kemPub,修复"对端 hello 早于本本就绪被丢弃"导致的 kemPub 缺失
+				if (!ch.helloReplied) {
+					ch.helloReplied = true;
+					this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub })
+				}
 				if (!ch.ssOut) {
 					const enc = await this.kemImpl.encapsulate(this._pqFromB64(ch.peerKemPub));
 					ch.ssOut = enc.sharedSecret;
@@ -881,6 +930,7 @@ class AegisChat {
 				if (ch.pqKey && ch.pqState !== 'active') {
 					ch.shared = ch.pqKey;           // 会话密钥切换为 ML-KEM 混合密钥
 					ch.pqState = 'active';
+					if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
 					this.quantum.perPeer[clientId] = { suite: SUITE.PQ };
 					this.emitQuantum()
 				}
