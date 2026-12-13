@@ -27,7 +27,7 @@ let attempted = false;
  */
 export async function ensureKem() {
 	if (cached && cached.available) return cached;
-	if (attempted) return { available: false, reason: 'pq_module_not_ready' };
+	// 不缓存失败结果:每次点击都重跑自检,确保始终返回详细原因(便于定位 wasm 加载问题)
 	attempted = true;
 	try {
 		// 目标是真实可打包的 seam 模块;未接入 liboqs 时它导出 kem=null → 如实返回未就绪。
