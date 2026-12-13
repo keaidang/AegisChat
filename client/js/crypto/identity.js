@@ -8,10 +8,19 @@
 // 现在用浏览器原生 WebCrypto 的 ECDSA P-256(全平台支持),无需额外依赖;
 // 后量子模式落地时,签名算法再换成 Workers/浏览器可用的 ML-DSA(此处以同一接口抽象)。
 //
-// 安全注意:私钥存于 localStorage,易受 XSS 窃取——这是"可用性与安全的折中",
-// 后续应升级为登录口令派生的加密保存(Argon2 + AES-GCM)。当前先保证"有身份、可验证"。
+// 安全:P1-13 私钥不再明文存 localStorage。
+// 改为:用一把"设备绑定、不可导出"的 AES-GCM 密钥(以 CryptoKey 对象存 IndexedDB)包裹私钥,
+// localStorage 只留密文。XSS 即使读到 localStorage 也拿不到私钥明文;内存中的私钥以
+// extractable=false 导入,脚本同样无法导出,只能在页面存活期间调用 sign()。
+// 旧版明文私钥(nodecrypt_identity_v1)会自动迁移:密钥材料不变 → 安全码不变,不会触发对端告警。
+// IndexedDB 不可用(隐私模式等)时回退旧明文存储,保证功能不中断。
 
-const IDENTITY_KEY = 'nodecrypt_identity_v1';
+const IDENTITY_KEY = 'nodecrypt_identity_v1';        // 旧版:明文 PKCS#8(迁移后删除)
+const IDENTITY_KEY_V2 = 'nodecrypt_identity_v2';     // 新版:设备密钥包裹后的密文(JSON)
+const IDENTITY_PUB = 'nodecrypt_identity_v1_pub';    // 公钥(公开,无需加密)
+const IDB_NAME = 'aegis_identity';
+const IDB_STORE = 'keys';
+const DEVICE_KEY_IDB = 'device_wrap_key';
 
 function bufToB64(buf) {
 	const bytes = new Uint8Array(buf);
@@ -27,6 +36,54 @@ function b64ToBuf(b64) {
 	return bytes;
 }
 
+// ---- IndexedDB:存取不可导出的 CryptoKey ----
+function idbOpen() {
+	return new Promise((res, rej) => {
+		const r = indexedDB.open(IDB_NAME, 1);
+		r.onupgradeneeded = () => { r.result.createObjectStore(IDB_STORE); };
+		r.onsuccess = () => res(r.result);
+		r.onerror = () => rej(r.error);
+	});
+}
+function idbGet(key) {
+	return idbOpen().then((db) => new Promise((res, rej) => {
+		const g = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(key);
+		g.onsuccess = () => res(g.result || null);
+		g.onerror = () => rej(g.error);
+	}));
+}
+function idbPut(key, val) {
+	return idbOpen().then((db) => new Promise((res, rej) => {
+		const t = db.transaction(IDB_STORE, 'readwrite');
+		t.objectStore(IDB_STORE).put(val, key);
+		t.oncomplete = () => res(true);
+		t.onerror = () => rej(t.error);
+	}));
+}
+
+// 设备包裹密钥:non-extractable,仅本源本设备可用,脚本无法导出其材料
+async function getDeviceKey() {
+	let k = await idbGet(DEVICE_KEY_IDB);
+	if (k) return k;
+	k = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+	await idbPut(DEVICE_KEY_IDB, k);
+	return k;
+}
+
+async function wrapPrivKey(pkcs8) {
+	const dk = await getDeviceKey();
+	const iv = crypto.getRandomValues(new Uint8Array(12));
+	const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, dk, pkcs8);
+	return JSON.stringify({ v: 2, iv: bufToB64(iv), ct: bufToB64(ct) });
+}
+
+async function unwrapPrivKey(blob) {
+	const o = JSON.parse(blob);
+	const dk = await getDeviceKey();
+	const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBuf(o.iv) }, dk, b64ToBuf(o.ct));
+	return new Uint8Array(pt);
+}
+
 async function exportIdentity() {
 	// 稳定、可跨设备朗读/比对的短标识:身份 raw 公钥的 SHA-256
 	return crypto.subtle.digest('SHA-256', await crypto.subtle.exportKey('raw', idc.publicKey));
@@ -37,48 +94,90 @@ let idPubRaw = null; // Uint8Array
 
 async function loadOrCreate() {
 	if (idc) return idc;
-	let stored = null;
+	let legacy = null, wrapped = null, pubB64 = null;
 	try {
-		stored = localStorage.getItem(IDENTITY_KEY);
+		legacy = localStorage.getItem(IDENTITY_KEY);
+		wrapped = localStorage.getItem(IDENTITY_KEY_V2);
+		pubB64 = localStorage.getItem(IDENTITY_PUB);
 	} catch (e) {
-		stored = null;
+		legacy = null; wrapped = null; pubB64 = null;
 	}
-	if (stored) {
+
+	// ---- 1) 新版包裹存储 ----
+	if (wrapped && pubB64) {
 		try {
-			const pkcs8 = b64ToBuf(stored);
+			const pkcs8 = await unwrapPrivKey(wrapped);
 			idc = {
 				privateKey: await crypto.subtle.importKey(
 					'pkcs8', pkcs8, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']
 				),
-				publicKey: null,
-			};
-			// 从私钥导出公钥:WebCrypto 无直接 API,回退为重新生成并丢弃旧签名能力? 不可靠。
-			// 因此我们额外持久化公钥。
-			const pubB64 = localStorage.getItem(IDENTITY_KEY + '_pub');
-			if (pubB64) {
-				idc.publicKey = await crypto.subtle.importKey(
+				publicKey: await crypto.subtle.importKey(
 					'raw', b64ToBuf(pubB64), { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify']
-				);
-			} else {
-				throw new Error('missing public');
+				),
+			};
+			idPubRaw = b64ToBuf(pubB64);
+			return idc;
+		} catch (e) {
+			// 包裹数据损坏或设备密钥丢失 → 落到重建分支(身份会变,属预期)
+		}
+	}
+
+	// ---- 2) 旧版明文私钥:平滑迁移(密钥材料不变 → 安全码不变) ----
+	if (legacy && pubB64) {
+		try {
+			const pkcs8 = b64ToBuf(legacy);
+			let privExtractable = await crypto.subtle.importKey(
+				'pkcs8', pkcs8, { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']
+			);
+			let migrated = false;
+			try {
+				const blob = await wrapPrivKey(await crypto.subtle.exportKey('pkcs8', privExtractable));
+				localStorage.setItem(IDENTITY_KEY_V2, blob);
+				localStorage.removeItem(IDENTITY_KEY);
+				migrated = true;
+			} catch (e) {
+				migrated = false; // IndexedDB 不可用 → 保留旧明文,功能不中断
 			}
+			idc = {
+				// 迁移成功后以不可导出形式重新导入
+				privateKey: migrated ? await crypto.subtle.importKey(
+					'pkcs8', pkcs8, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']
+				) : privExtractable,
+				publicKey: await crypto.subtle.importKey(
+					'raw', b64ToBuf(pubB64), { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify']
+				),
+			};
 			idPubRaw = b64ToBuf(pubB64);
 			return idc;
 		} catch (e) {
 			// 损坏则重建
 		}
 	}
-	// extractable=true:公钥需导出用于握手,私钥需导出以便持久化跨会话复用同一身份
-	idc = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-	const privExport = await crypto.subtle.exportKey('pkcs8', idc.privateKey);
-	const pubExport = await crypto.subtle.exportKey('raw', idc.publicKey);
+
+	// ---- 3) 新建身份 ----
+	// extractable=true 仅用于导出一次以做包裹;随后立即以不可导出形式重新导入
+	const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+	const privExport = await crypto.subtle.exportKey('pkcs8', kp.privateKey);
+	const pubExport = await crypto.subtle.exportKey('raw', kp.publicKey);
 	idPubRaw = new Uint8Array(pubExport);
 	try {
-		localStorage.setItem(IDENTITY_KEY, bufToB64(privExport));
-		localStorage.setItem(IDENTITY_KEY + '_pub', bufToB64(pubExport));
+		localStorage.setItem(IDENTITY_PUB, bufToB64(pubExport));
+	} catch (e) { /* ignore */ }
+	let privFinal = kp.privateKey;
+	try {
+		const blob = await wrapPrivKey(privExport);
+		localStorage.setItem(IDENTITY_KEY_V2, blob);
+		localStorage.removeItem(IDENTITY_KEY);
+		privFinal = await crypto.subtle.importKey(
+			'pkcs8', privExport, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']
+		);
 	} catch (e) {
-		/* 无法持久化则仅本次会话内存可用 */
+		// IndexedDB 不可用 → 回退旧明文存储,保证身份可用
+		try {
+			localStorage.setItem(IDENTITY_KEY, bufToB64(privExport));
+		} catch (e2) { /* 无法持久化则仅本次会话内存可用 */ }
 	}
+	idc = { privateKey: privFinal, publicKey: kp.publicKey };
 	return idc;
 }
 
