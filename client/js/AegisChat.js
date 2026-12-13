@@ -524,7 +524,26 @@ class AegisChat {
 	_handleEncryptedClientPayload(peerId, encryptedPayload) {
 		const ch = this.channel[peerId];
 		if (!ch || !ch.shared) return;
-		const clientDecrypted = this.decryptClientMessage(encryptedPayload, ch.shared, peerId, ch);
+		let clientDecrypted = this.decryptClientMessage(encryptedPayload, ch.shared, peerId, ch);
+		// 安全:当对端曾降级(downgraded/pqReupgrading)但本端仍开启后量子时,
+		// 本端 ch.shared 保持旧 pqKey 绝不降级;但允许用经典密钥"仅解密"对端重新发起的
+		// PQ 握手控制消息(pq/pqct/pqok),让对端重新点"开启后量子"时无需刷新即可就地恢复 PQC。
+		// 严格白名单:任何非 PQ 握手控制包(尤其是 a:'m' 经典聊天消息)一律丢弃,绝不破坏强隔离。
+		if (
+			(!this.isObject(clientDecrypted) || !this.isString(clientDecrypted.a)) &&
+			(ch.pqState === 'downgraded' || ch.pqReupgrading) &&
+			this.quantum.requested &&
+			this.kemImpl &&
+			ch.xssHex &&
+			this.credentials
+		) {
+			const classicKey = Buffer.from(this.xorHex(ch.xssHex, this.credentials.password), 'hex');
+			const probe = this.decryptClientMessage(encryptedPayload, classicKey, peerId, ch);
+			if (this.isObject(probe) && (probe.a === 'pq' || probe.a === 'pqct' || probe.a === 'pqok')) {
+				if (ch.pqState === 'downgraded') ch.pqReupgrading = true;
+				clientDecrypted = probe;
+			}
+		}
 		// 安全:P0-1 只记动作/类型,绝不 dump 端到端明文
 		this.logEvent('onMessage-client', clientDecrypted && clientDecrypted.a ? ('a=' + clientDecrypted.a + (clientDecrypted.t ? (' t=' + clientDecrypted.t) : '')) : 'n/a');
 		if (!this.isObject(clientDecrypted) || !this.isString(clientDecrypted.a)) {
@@ -1294,9 +1313,19 @@ class AegisChat {
 	sendClientControl(clientId, obj) {
 		const ch = this.channel[clientId];
 		if (!ch || !ch.shared) return;
+		// 若对端曾降级且正在就地重升后量子,仅对 pq/pqct/pqok 握手控制包用经典密钥封装,
+		// 以便已回退经典密钥的对端能解开并完成新一轮 ML-KEM 握手;正文消息仍走 pqKey/锁定隔离。
+		let key = ch.shared;
+		if (
+			(ch.pqState === 'downgraded' || ch.pqReupgrading) &&
+			obj && (obj.a === 'pq' || obj.a === 'pqct' || obj.a === 'pqok') &&
+			ch.xssHex && this.credentials
+		) {
+			key = Buffer.from(this.xorHex(ch.xssHex, this.credentials.password), 'hex');
+		}
 		this.sendMessage(this.encryptServerMessage({
 			a: 'c',
-			p: this.encryptClientMessage(obj, ch.shared, clientId, ch),
+			p: this.encryptClientMessage(obj, key, clientId, ch),
 			c: clientId
 		}, this.serverShared))
 	}
@@ -1376,6 +1405,7 @@ class AegisChat {
 		if (ch.shared !== ch.pqKey) {
 			ch.shared = ch.pqKey;           // 会话密钥切换为 ML-KEM 混合密钥
 			ch.pqState = 'active';
+			ch.pqReupgrading = false;
 			if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
 			// 安全:v2c 持久化记录该对端身份的 PQ 下限(sticky floor),跨会话"只升不降"
 			if (ch.peerIdPub) raiseFloor(ch.peerIdPub, SUITE.PQ);
@@ -1388,8 +1418,8 @@ class AegisChat {
 	async handlePqMessage(clientId, msg) {
 		const ch = this.channel[clientId];
 		if (!ch) return;
-		// 本机未开启后量子:若对端请求 PQ,提示用户可升级(每对端一次),不谎报、不自动开
-		if (!this.kemImpl) {
+		// 本机未开启后量子(含曾开启后已手动关闭):若对端请求 PQ,仅提示用户可升级,绝不自动协商
+		if (!this.quantum.requested || !this.kemImpl) {
 			if (msg.a === 'pq' && !ch._pqReqNotified) {
 				ch._pqReqNotified = true;
 				if (this.callbacks.onPeerPqRequest) {
@@ -1498,6 +1528,7 @@ class AegisChat {
 				}
 				if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
 				ch.pqState = null;
+				ch.pqReupgrading = false;
 				this._wipePqSecrets(ch);
 				ch.helloReplied = false;
 				ch.kemPub = null;
