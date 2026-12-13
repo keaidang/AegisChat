@@ -1,7 +1,7 @@
 ISC License
 
 Copyright (c) 2024, NodeCrypt (original work by shuaiplus)
-Copyright (c) 2026, AegisChat — modifications by CG.AX
+Copyright (c) 2026, AegisChat (modifications and extensions by CG.AX)
 
 Permission to use, copy, modify, and/or distribute this software for any
 purpose with or without fee is hereby granted, provided that the above
@@ -15,21 +15,62 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
----
+========================================================================
+Attribution & Summary of Modifications / 署名与主要修改说明
+========================================================================
 
-Attribution / 署名说明:
+English:
+This project ("AegisChat") is a derivative work based on "NodeCrypt" by
+shuaiplus, licensed under the ISC License. The original copyright notice
+above is retained in full as required by the ISC License.
 
-This project is a fork of "NodeCrypt" by shuaiplus
-(https://github.com/shuaiplus/nodecrypt), licensed under the ISC License.
-The original copyright notice above is retained as required by the license.
+Since 2026, CG.AX has substantially modified, hardened, and redesigned
+this software under the same ISC License, including:
+- Cryptography & Protocol: Optional X25519 + ML-KEM-768 hybrid
+  post-quantum key exchange with key confirmation, HKDF-SHA256 key
+  derivation, XChaCha20-Poly1305 AEAD with directional AAD & replay
+  protection, AES-256-GCM relay framing, PBKDF2-HMAC-SHA256 (300k
+  iterations) room passwords, long-term identity signatures, TOFU safety
+  number verification, and session-scoped anti-downgrade isolation.
+- Security Hardening: Strict Content-Security-Policy (script SHA-256
+  hash + 'wasm-unsafe-eval'), WebSocket Origin validation (CSWSH
+  protection), data:image/*;base64 allowlist, and file transfer quotas.
+- Interface & Auditability: Full Ubuntu terminal TUI redesign, 5 built-in
+  terminal color schemes (Ubuntu / Tokyo / Nord / Matrix / Yaru), local
+  lazy-loaded emoji picker data, and the self-verifying /source/ audit
+  and SHA-256 manifest page.
 
-本项目为 shuaiplus 的 "NodeCrypt"(https://github.com/shuaiplus/nodecrypt)的
-衍生作品(fork),遵循其 ISC 开源许可,上述原始版权声明依许可要求予以保留。
+中文：
+本项目（AegisChat）基于 shuaiplus 的开源项目 NodeCrypt（ISC 许可）衍生
+修改，上述原始版权声明与许可条款依 ISC 许可要求完整保留。
 
-Portions of this software have been modified, renamed ("AegisChat"), and
-extended by CG.AX since 2026. See the "许可与署名" section of README.md for a
-summary of the modifications. CG.AX's modifications are also provided under
-the ISC License above.
+自 2026 年起，CG.AX 在同等 ISC 许可下对本软件进行了大幅安全加固、协议
+重构与界面重设计，主要改动包括：
+- 密码学与协议：新增可选 X25519 + ML-KEM-768 后量子混合协商与密钥确认、
+  HKDF-SHA256 密钥派生、XChaCha20-Poly1305 方向性 AAD 与防重放认证加密、
+  AES-256-GCM 中继封装、PBKDF2-HMAC-SHA256（30 万次迭代）房间口令、
+  长期身份签名、TOFU 安全码核验以及会话级防降级隔离机制。
+- 运行时安全加固：严格 CSP（内联脚本 SHA-256 哈希与 wasm-unsafe-eval）、
+  WebSocket Origin 校验（防 CSWSH）、图片 data:image/*;base64 白名单与
+  文件分片并发及超时限制。
+- 界面与可审计性：全面重构为 Ubuntu 终端 TUI 界面、内置 5 套终端配色方案
+  （Ubuntu / Tokyo / Nord / Matrix / Yaru）、本地离线表情库按需懒加载、
+  以及支持源码包下载与构建产物 SHA-256 核验的 /source/ 审计页面。
 
-本软件自 2026 年起由 CG.AX 进行了修改、更名(AegisChat)与功能扩展,修改概要见
-README.md 的「许可与署名」章节;CG.AX 的修改同样以上述 ISC 许可发布。
+========================================================================
+Third-Party Open-Source Components / 第三方开源组件
+========================================================================
+
+This distribution bundles or depends on the following open-source
+packages, each governed by its own license:
+
+- @noble/ciphers              (MIT)
+- @rabbit-company/ml-kem      (MIT)
+- elliptic                    (MIT)
+- js-sha256                   (MIT)
+- dompurify                   (Apache-2.0 / MPL-2.0)
+- fflate                      (MIT)
+- qrcode                      (MIT)
+- @dicebear/core & micah      (MIT / CC-BY-4.0)
+- emoji-picker-element        (Apache-2.0)
+- emoji-picker-element-data   (MIT)
