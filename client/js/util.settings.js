@@ -89,9 +89,18 @@ function askNotificationPermission(callback) {
 	}
 }
 
+// 安全:P2-20 面板每次打开都会重建 innerHTML,但原来从不移除上一轮的 document 级监听器
+// (mousemove/mouseup),打开 N 次就常驻 N 组闭包,且每个闭包引用已被替换掉的旧节点。
+// 用 AbortController 统一回收上一轮监听。
+let panelAbort = null;
+
 // Setup the settings panel UI
 // 设置设置面板 UI
 function setupSettingsPanel() {
+	if (panelAbort) { try { panelAbort.abort(); } catch (e) { /* ignore */ } }
+	panelAbort = new AbortController();
+	const panelSignal = panelAbort.signal;
+
 	const settingsSidebar = $id('settings-sidebar');
 	const settingsContent = $id('settings-content');
 	const settingsTitle = $id('settings-title');
@@ -270,14 +279,14 @@ function setupSettingsPanel() {
 			}
 			
 			themeSelector.scrollLeft = scrollLeft - walk;
-		});
+		}, { signal: panelSignal });
 
 		on(document, 'mouseup', () => {
 			if (isDragging) {
 				isDragging = false;
 				themeSelector.classList.remove('dragging');
 			}
-		});
+		}, { signal: panelSignal });
 		// Touch support for mobile
 		// 移动端触摸支持
 		let touchStartX = 0;

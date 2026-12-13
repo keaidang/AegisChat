@@ -114,7 +114,6 @@
 <script>
 (function () {
 	var manifest = null;
-	function esc(s) { return s; } // we never use innerHTML for content
 	function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
 	function copy(text, btn) {
 		navigator.clipboard && navigator.clipboard.writeText(text).then(function () {
@@ -163,7 +162,8 @@
 	}
 
 	// ===== GitHub 风格 Markdown 渲染(XSS 安全:仅用 textContent/createTextNode 建 DOM,链接过滤) =====
-	function safeHref(h) { return /^(https?:\/\/|mailto:|\/|#|\.)/i.test(h || ''); }
+	// 安全:P3-5 拒绝协议相对链接(//evil.com)与相对上跳(../),其余按白名单放行
+	function safeHref(h) { return /^(https?:\/\/|mailto:|\/(?!\/)|#|\.(?!\.))/i.test(h || ''); }
 	function mdInline(str, parent) {
 		var re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*)|(\[[^\]]+\]\([^)]+\))/g;
 		var last = 0, m;
@@ -234,7 +234,8 @@
 		bar.appendChild(el('span', 'badge', (entry.size / 1024).toFixed(1) + ' KB'));
 		var shaSpan = el('span', 'sha mono', 'SHA-256: ' + entry.sha256);
 		bar.appendChild(shaSpan);
-		var dl = el('a', 'btn', '下载此文件'); dl.href = 'files/' + encodeURI(entry.path); dl.setAttribute('download', '');
+		// 安全:P3-5 逐段 encodeURIComponent(encodeURI 不编码 # ? &,路径含这些字符时 URL 会被截断)
+		var dl = el('a', 'btn', '下载此文件'); dl.href = 'files/' + encodePath(entry.path); dl.setAttribute('download', '');
 		bar.appendChild(dl);
 		var cp = el('button', 'btn', '复制内容');
 		bar.appendChild(cp);
@@ -244,7 +245,7 @@
 			viewer.appendChild(el('div', 'empty', '二进制文件,无法在此预览,请点"下载此文件"或下载 source.zip 查看。'));
 			return;
 		}
-		fetch('files/' + encodeURI(entry.path)).then(function (r) { return r.text(); }).then(function (text) {
+		fetch('files/' + encodePath(entry.path)).then(function (r) { return r.text(); }).then(function (text) {
 			cp.onclick = function () { copy(text, cp); };
 			function buildCode() {
 				var pre = el('pre', 'code');
@@ -323,7 +324,20 @@
 		var entry = manifest.files.find(function (f) { return f.path === path; });
 		if (entry) showFile(entry);
 	}
-	function findDomByPath(p) { return document.querySelector('.file[data-path="' + (window.CSS && CSS.escape ? CSS.escape(p) : p) + '"]'); }
+	// 安全:P3-5 逐段编码路径(encodeURI 不编码 # ? &,会导致 URL 被截断)
+	function encodePath(p) { return String(p || '').split('/').map(function (s) { return encodeURIComponent(s); }).join('/'); }
+	// 安全:P3-5 不再把 location.hash 拼进选择器(选择器注入),改为遍历比对 dataset
+	function findDomByPath(p) {
+		var list = document.querySelectorAll('.file');
+		for (var i = 0; i < list.length; i++) {
+			if (list[i].getAttribute('data-path') === p) return list[i];
+		}
+		return null;
+	}
+	// 安全:P3-5 畸形 hash(如 '#/%')会让 decodeURIComponent 抛 URIError 并使 hashchange 永久失效
+	function hashPath() {
+		try { return decodeURIComponent(location.hash.slice(2)); } catch (e) { return null; }
+	}
 
 	function applyFilter(q) {
 		q = (q || '').toLowerCase();
@@ -345,7 +359,8 @@
 			document.getElementById('search').addEventListener('input', function (e) { applyFilter(e.target.value); });
 			// hash 路由
 			if (location.hash && location.hash.indexOf('#/') === 0) {
-				var p = decodeURIComponent(location.hash.slice(2));
+				var p = hashPath();
+				if (!p) return;
 				selectFile(p, findDomByPath(p));
 			}
 		}).catch(function (e) {
@@ -353,7 +368,7 @@
 		});
 	}
 	window.addEventListener('hashchange', function () {
-		if (manifest && location.hash.indexOf('#/') === 0) { var p = decodeURIComponent(location.hash.slice(2)); selectFile(p, findDomByPath(p)); }
+		if (manifest && location.hash.indexOf('#/') === 0) { var p = hashPath(); if (p) { selectFile(p, findDomByPath(p)); } }
 	});
 	init();
 })();

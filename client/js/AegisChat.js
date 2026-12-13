@@ -182,6 +182,20 @@ class AegisChat {
 		return (true)
 	}
 
+	// 安全:P2-11 尽力清零 per-peer 密钥缓冲(JS 字符串不可变无法清零;Uint8Array/Buffer 可 fill(0))。
+	// 局限:这是"尽力而为",无法保证引擎不在别处留副本,不构成对内存转储/冷启动的强保证。
+	// 只清私钥类字段(pqKey/ssOut/ssIn/kemPriv);kemPub/peerKemPub 是公钥,无需清零。
+	_wipePqSecrets(ch) {
+		if (!ch) return
+		for (const k of ['pqKey', 'ssOut', 'ssIn', 'kemPriv']) {
+			const v = ch[k]
+			if (v && typeof v.fill === 'function' && typeof v.length === 'number') {
+				try { v.fill(0) } catch (e) { /* ignore */ }
+			}
+			ch[k] = null
+		}
+	}
+
 	// Clean up and disconnect
 	// 清理并断开连接
 	destruct() {
@@ -221,6 +235,12 @@ class AegisChat {
 			this.logEvent('destruct', error, 'error')
 		}
 		this.connection = null;
+		// 安全:P2-11 断开前清零所有 per-peer 密钥缓冲,再丢弃 channel 引用。
+		try {
+			for (const clientId in this.channel) this._wipePqSecrets(this.channel[clientId]);
+		} catch (error) {
+			this.logEvent('destruct', error, 'error')
+		}
 		// 安全:P2-7 用无原型对象。serverDecrypted.c 由服务器提供,若为 '__proto__'/'constructor',
 		// 普通对象会取到 Object.prototype 并被写入 peerIdPub,随后 for...in 把继承属性枚举成"成员"。
 		this.channel = Object.create(null);
@@ -1058,11 +1078,8 @@ class AegisChat {
 			if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
 			ch.pqState = null;
 			ch.helloReplied = false;
-			ch.pqKey = null;
-			ch.ssOut = null;
-			ch.ssIn = null;
+			this._wipePqSecrets(ch);
 			ch.kemPub = null;
-			ch.kemPriv = null;
 			ch.peerKemPub = null;
 			ch.suite = null;
 			delete this.quantum.perPeer[clientId]
@@ -1081,11 +1098,8 @@ class AegisChat {
 			if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
 			ch.pqState = null;
 			ch.helloReplied = false;
-			ch.pqKey = null;
-			ch.ssOut = null;
-			ch.ssIn = null;
+			this._wipePqSecrets(ch);
 			ch.kemPub = null;
-			ch.kemPriv = null;
 			ch.peerKemPub = null;
 			delete this.quantum.perPeer[clientId]
 		}
@@ -1247,14 +1261,14 @@ class AegisChat {
 				// 因此直接不协商,双方保持经典。
 				if (msg.v !== 2) {
 					ch.peerLegacyPq = true;
-					ch.ssOut = null; ch.ssIn = null; ch.pqKey = null;
+					this._wipePqSecrets(ch);
 					ch.helloReplied = false; ch._confirmTag = null;
 					if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
 					return
 				}
 				// 对端 kemPub 变化 = 重新协商(如对方降级后重开)→ 重置本端状态,避免新旧密钥错配形成孤岛
 				if (ch.peerKemPub && ch.peerKemPub !== msg.k) {
-					ch.ssOut = null; ch.ssIn = null; ch.pqKey = null; ch.helloReplied = false;
+					this._wipePqSecrets(ch); ch.helloReplied = false;
 					ch._confirmTag = null;
 					ch.pqState = 'negotiating';
 				}
@@ -1298,7 +1312,7 @@ class AegisChat {
 				if (!peerTag || !this._ctEqual(peerTag, new Uint8Array(expect))) {
 					this.logEvent('handlePqMessage', 'pq key confirmation failed', 'error');
 					// 确认失败 → 不切换,重置协商以便重试(保持经典,不静默失联)
-					ch.pqKey = null; ch.ssOut = null; ch.ssIn = null;
+					this._wipePqSecrets(ch);
 					ch.helloReplied = false; ch._confirmTag = null;
 					return
 				}
@@ -1328,12 +1342,9 @@ class AegisChat {
 				}
 				if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
 				ch.pqState = null;
-				ch.pqKey = null;
-				ch.ssOut = null;
-				ch.ssIn = null;
+				this._wipePqSecrets(ch);
 				ch.helloReplied = false;
 				ch.kemPub = null;
-				ch.kemPriv = null;
 				ch.peerKemPub = null;
 				ch._confirmTag = null;
 				ch._kemInflight = null;
