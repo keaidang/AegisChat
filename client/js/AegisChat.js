@@ -273,7 +273,9 @@ class AegisChat {
 			try {
 				for (const clientId in this.channel) {
 					if (serverDecrypted.p.indexOf(clientId) < 0) {
-						delete(this.channel[clientId])
+						if (this.channel[clientId] && this.channel[clientId].pqRetry) { clearInterval(this.channel[clientId].pqRetry) }
+						delete(this.channel[clientId]);
+						delete(this.quantum.perPeer[clientId])
 					}
 				}
 				let payloads = {};
@@ -312,6 +314,8 @@ class AegisChat {
 					this.logEvent('onMessage-client-list-callback', error, 'error')
 				}
 			}
+			// 成员加入/退出后重算抗量子统计(否则徽章停在旧人数)
+			this.emitQuantum()
 			return
 		}
 		if (!this.isString(serverDecrypted.p) || !this.isString(serverDecrypted.c)) {
