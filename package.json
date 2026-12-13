@@ -14,15 +14,15 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/keaidang/NodeCrypt.git"
+    "url": "git+https://github.com/shuaiplus/nodecrypt.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "bugs": {
-    "url": "https://github.com/keaidang/NodeCrypt/issues"
+    "url": "https://github.com/shuaiplus/nodecrypt/issues"
   },
-  "homepage": "https://github.com/keaidang/NodeCrypt#readme",
+  "homepage": "https://github.com/shuaiplus/nodecrypt#readme",
   "devDependencies": {
     "autoprefixer": "^10.4.21",
     "cssnano": "^7.0.7",
