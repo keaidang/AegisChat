@@ -933,8 +933,13 @@ class AegisChat {
 		try {
 			if (msg.a === 'pq') {
 				await this.ensureKemKeys(ch);
+				// 对端 kemPub 变化 = 重新协商(如对方降级后重开)→ 重置本端状态,避免新旧密钥错配形成孤岛
+				if (ch.peerKemPub && ch.peerKemPub !== msg.k) {
+					ch.ssOut = null; ch.ssIn = null; ch.pqKey = null; ch.helloReplied = false;
+					ch.pqState = 'negotiating';
+				}
 				ch.peerKemPub = msg.k;
-				// 关键:回发一次本端 kemPub,修复"对端 hello 早于本本就绪被丢弃"导致的 kemPub 缺失
+				// 回发一次本端 kemPub(修复 hello 早于本本就绪被丢弃)
 				if (!ch.helloReplied) {
 					ch.helloReplied = true;
 					this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub })
@@ -945,13 +950,18 @@ class AegisChat {
 					this.sendClientControl(clientId, { a: 'pqct', ct: this._pqB64(enc.ciphertext) })
 				}
 			} else if (msg.a === 'pqct') {
-				ch.ssIn = await this.kemImpl.decapsulate(this._pqFromB64(msg.ct), ch.kemPriv);
-				if (ch.ssOut && !ch.pqKey) {
+				try {
+					ch.ssIn = await this.kemImpl.decapsulate(this._pqFromB64(msg.ct), ch.kemPriv);
+				} catch (e) {
+					ch.ssIn = null
+				}
+				if (ch.ssOut && ch.ssIn && !ch.pqKey) {
 					ch.pqKey = this._pqKeyFor(ch);
 					this.sendClientControl(clientId, { a: 'pqok' })
 				}
 			} else if (msg.a === 'pqok') {
-				if (ch.pqKey && ch.pqState !== 'active') {
+				// 允许对已激活对端重新切换(重协商后密钥刷新)
+				if (ch.pqKey && ch.shared !== ch.pqKey) {
 					ch.shared = ch.pqKey;           // 会话密钥切换为 ML-KEM 混合密钥
 					ch.pqState = 'active';
 					if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
@@ -969,6 +979,9 @@ class AegisChat {
 				ch.ssOut = null;
 				ch.ssIn = null;
 				ch.helloReplied = false;
+				ch.kemPub = null;
+				ch.kemPriv = null;
+				ch.peerKemPub = null;
 				delete this.quantum.perPeer[clientId];
 				this.emitQuantum()
 			}
