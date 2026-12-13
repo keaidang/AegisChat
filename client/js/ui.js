@@ -143,7 +143,8 @@ function handleShareAction() {
 	const encryptedPwd = password ? simpleEncrypt(password) : '';
 	
 	// Create share URL with encrypted data
-	let url = `${location.origin}${location.pathname}?r=${encodeURIComponent(encryptedRoom)}`;
+	// 安全:P1-12 密码走 URL fragment(# 不随 HTTP 请求发往服务器),不再用 query(?r=&p= 会进请求行/日志)
+	let url = `${location.origin}${location.pathname}#r=${encodeURIComponent(encryptedRoom)}`;
 	if (encryptedPwd) {
 		url += `&p=${encodeURIComponent(encryptedPwd)}`;
 	}
@@ -167,7 +168,8 @@ function randStrong(len) {
 function buildShareLink(room, pwd) {
 	const encRoom = simpleEncrypt(room);
 	const encPwd = pwd ? simpleEncrypt(pwd) : '';
-	let url = `${location.origin}${location.pathname}?r=${encodeURIComponent(encRoom)}`;
+	// 安全:P1-12 同上,改 fragment
+	let url = `${location.origin}${location.pathname}#r=${encodeURIComponent(encRoom)}`;
 	if (encPwd) url += `&p=${encodeURIComponent(encPwd)}`;
 	return url;
 }
@@ -650,47 +652,29 @@ export function setupTabs() {
 // Autofill room and password from URL
 // 从 URL 自动填充房间和密码
 export function autofillRoomPwd(formPrefix = '') {
-	const params = new URLSearchParams(window.location.search);
-	// 安全:P1-14 URLSearchParams.get 已解码一次,这里若再 decodeURIComponent 遇 '%25'/畸形编码会抛 URIError,
-	// 打断整个 DOMContentLoaded 初始化。全部包 try,并统一收敛长度/字符集(与表单 maxlength=15 对齐)。
+	// 安全:P1-12 仅从 URL fragment(#)读取 r/p —— # 不随 HTTP 请求发往服务器,密码不进访问日志/Referer。
+	// 产品决策:已分享的旧 ?r=&p= / ?node=&pwd= 链接不再兼容(可失效);顺带删除最危险的
+	// 旧明文格式分支(明文密码 + 静默强制入房 = 钓鱼面,原 P2-24/P2-25)。
+	const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+	// 安全:P1-14 解码/解包全程包 try(畸形编码如 '%' 不再抛 URIError 打断初始化),并收敛长度/字符集(与表单 maxlength=15 对齐)。
 	const safeDecode = (v) => { try { return typeof v === 'string' ? decodeURIComponent(v) : ''; } catch (e) { return ''; } };
 	const safeDecrypt = (v) => { try { return typeof v === 'string' ? simpleDecrypt(v) : ''; } catch (e) { return ''; } };
 	const clamp = (s) => String(s || '').replace(/[\s\p{P}\p{S}]/gu, '').slice(0, 15);
-	
-	// Check for new encrypted format first
-	const encryptedRoom = params.get('r');
-	const encryptedPwd = params.get('p');
-	
-	// Check for old plaintext format (for backward compatibility)
-	const plaintextRoom = params.get('node');
-	const plaintextPwd = params.get('pwd');
-	
+
+	const encryptedRoom = hashParams.get('r');
+	const encryptedPwd = hashParams.get('p');
+
 	let roomValue = '';
 	let pwdValue = '';
-	let isPlaintext = false;
-	
+
 	if (encryptedRoom) {
-		// New encrypted format
 		roomValue = clamp(safeDecrypt(safeDecode(encryptedRoom)));
-		if (encryptedPwd) {
-			pwdValue = clamp(safeDecrypt(safeDecode(encryptedPwd)));
-		}
-	} else if (plaintextRoom) {
-		// Old plaintext format - show security warning
-		roomValue = clamp(safeDecode(plaintextRoom));
-		if (plaintextPwd) {
-			pwdValue = clamp(safeDecode(plaintextPwd));
-		}
-		isPlaintext = true;
-		
-		// Show security warning for plaintext URLs
-		if (window.addSystemMsg) {
-			window.addSystemMsg(t('system.security_warning', '⚠️ This link uses an old format. Room data is not encrypted.'), true);
-		}
+		if (encryptedPwd) pwdValue = clamp(safeDecrypt(safeDecode(encryptedPwd)));
 	}
-		// Fill in the form fields
+
+	// Fill in the form fields
 	if (roomValue) {
-		const bg = isPlaintext ? '#fff3cd' : 'var(--nc-input-bg, #f5f5f5)';
+		const bg = 'var(--nc-input-bg, #f5f5f5)';
 		const roomInput = document.getElementById(formPrefix + 'roomName');
 		if (roomInput) {
 			roomInput.value = roomValue;
@@ -715,9 +699,9 @@ export function autofillRoomPwd(formPrefix = '') {
 		}
 	}
 	
-	// Clear URL parameters for security
+	// Clear URL fragment for security(保留 search,如非敏感的 ?debug)
 	if (roomValue || pwdValue) {
-		window.history.replaceState({}, '', location.pathname);
+		window.history.replaceState({}, '', location.pathname + location.search);
 	}
 
 	// 分享链接进入:主页面直接自动进入房间(随机用户名),无需再点"确定"
