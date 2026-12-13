@@ -308,3 +308,21 @@ body,
 .input-group .optional {
 	color: var(--nc-text-faint, #b5b5b5);
 }
+
+/* ---- 补:更多菜单项 / 右侧栏标题与头(此前写死 #222,暗色下黑字压黑底看不见) ---- */
+.more-menu-item {
+	color: var(--nc-text, #222);
+}
+.more-menu-item:hover {
+	color: var(--nc-text, #222);
+}
+.rightbar .group-info .title,
+#members-title {
+	color: var(--nc-text, #222);
+}
+.rightbar-header {
+	border-bottom-color: var(--nc-border, #dcdcdc);
+}
+.rightbar {
+	border-left-color: var(--nc-border, #e0e0e0);
+}
