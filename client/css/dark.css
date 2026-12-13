@@ -199,14 +199,30 @@ body,
 .main-header-members {
 	color: var(--nc-text-muted, #888);
 }
-/* 暗色时压暗壁纸，避免浅色壁纸晃眼 */
+/* 暗色时压暗壁纸，避免浅色壁纸晃眼(用 ::after 覆盖在 .main 渐变背景上，位于 .chat-area 下方) */
 @media (prefers-color-scheme: dark) {
 	:root:not([data-color-scheme="light"]) .main::before {
 		filter: brightness(0.35) saturate(0.8);
 	}
+	:root:not([data-color-scheme="light"]) .main::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		background: rgba(10, 15, 22, 0.58);
+		pointer-events: none;
+		z-index: 0;
+	}
 }
 :root[data-color-scheme="dark"] .main::before {
 	filter: brightness(0.35) saturate(0.8);
+}
+:root[data-color-scheme="dark"] .main::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: rgba(10, 15, 22, 0.58);
+	pointer-events: none;
+	z-index: 0;
 }
 
 /* ---- 消息气泡 ---- */

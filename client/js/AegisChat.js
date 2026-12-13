@@ -8,10 +8,6 @@ import {
 	ec as elliptic
 } from 'elliptic';
 import {
-	ModeOfOperation
-} from 'aes-js';
-import chacha from 'js-chacha20';
-import {
 	Buffer
 } from 'buffer';
 // 后量子/加固改造:套件协商、长期身份密钥、AEAD、HKDF、惰性 KEM seam
@@ -94,6 +90,7 @@ class AegisChat {
 		}
 		this.serverKeys = null;
 		this.serverShared = null;
+		this.myClientId = null;
 		this.credentials = null;
 		this.connection = null;
 		this.reconnect = null;
@@ -165,6 +162,7 @@ class AegisChat {
 		this.stopPing();
 		this.serverKeys = null;
 		this.serverShared = null;
+		this.myClientId = null;
 		// 安全:P2-7 用无原型对象。serverDecrypted.c 由服务器提供,若为 '__proto__'/'constructor',
 		// 普通对象会取到 Object.prototype 并被写入 peerIdPub,随后 for...in 把继承属性枚举成"成员"。
 		this.channel = Object.create(null);
@@ -184,16 +182,25 @@ class AegisChat {
 
 	// 安全:P2-11 尽力清零 per-peer 密钥缓冲(JS 字符串不可变无法清零;Uint8Array/Buffer 可 fill(0))。
 	// 局限:这是"尽力而为",无法保证引擎不在别处留副本,不构成对内存转储/冷启动的强保证。
-	// 只清私钥类字段(pqKey/ssOut/ssIn/kemPriv);kemPub/peerKemPub 是公钥,无需清零。
-	_wipePqSecrets(ch) {
+	// opts.keepKem=true 时保留本端 kemPriv(用于对端更换 kemPub 时的单向重协商,避免双方互相重置死循环)。
+	_wipePqSecrets(ch, opts) {
 		if (!ch) return
-		for (const k of ['pqKey', 'ssOut', 'ssIn', 'kemPriv']) {
+		const keepKem = !!(opts && opts.keepKem);
+		const fields = keepKem ? ['pqKey', 'ssOut', 'ssIn'] : ['pqKey', 'ssOut', 'ssIn', 'kemPriv'];
+		for (const k of fields) {
 			const v = ch[k]
-			if (v && typeof v.fill === 'function' && typeof v.length === 'number') {
+			// 若 ch.shared 正指向 pqKey 且即将回退/销毁,注意勿在仍活跃时误清零 ch.shared
+			if (v && v !== ch.shared && typeof v.fill === 'function' && typeof v.length === 'number') {
 				try { v.fill(0) } catch (e) { /* ignore */ }
 			}
 			ch[k] = null
 		}
+		if (!keepKem) {
+			ch.kemPub = null;
+			ch._kemInflight = null;
+		}
+		ch._encInflight = false;
+		ch._decInflight = false;
 	}
 
 	// Clean up and disconnect
@@ -219,6 +226,7 @@ class AegisChat {
 		this.clientEc = null;
 		this.serverKeys = null;
 		this.serverShared = null;
+		this.myClientId = null;
 		this.credentials = null;
 		this.connection.onopen = null;
 		this.connection.onmessage = null;
@@ -401,25 +409,39 @@ class AegisChat {
 			return
 		}
 		if (serverDecrypted.a === 'c' && (!this.channel[serverDecrypted.c] || !this.channel[serverDecrypted.c].shared)) {
+			const peerId = serverDecrypted.c;
+			// 安全:并发守卫 —— 当握手包仍在 await _verifyPackage / _signedPackage 时,对端可能已立即
+			// 发来首条加密消息(如 a:'u' 用户名);先暂存待 shared 建立后按序回放,避免被误当握手包丢弃。
+			if (this.channel[peerId] && this.channel[peerId]._handshakeInflight) {
+				if (!this.channel[peerId]._earlyMsgs) this.channel[peerId]._earlyMsgs = [];
+				if (this.channel[peerId]._earlyMsgs.length < 16) {
+					this.channel[peerId]._earlyMsgs.push(serverDecrypted.p);
+				}
+				return
+			}
 			try {
-				if (!this.channel[serverDecrypted.c]) {
-					this.channel[serverDecrypted.c] = {
+				if (!this.channel[peerId]) {
+					this.channel[peerId] = {
 						username: null,
 						keys: this.clientEc.genKeyPair(),
 						shared: null,
+						_handshakeInflight: true,
 					};
 					this.sendMessage(this.encryptServerMessage({
 						a: 'c',
-						p: await this._signedPackage(this.channel[serverDecrypted.c].keys.getPublic('hex')),
-						c: serverDecrypted.c
+						p: await this._signedPackage(this.channel[peerId].keys.getPublic('hex')),
+						c: peerId
 					}, this.serverShared))
+				} else {
+					this.channel[peerId]._handshakeInflight = true;
 				}
 				// H1:验签对端握手包。伪造/结构错误 → 疑似中继掉包,拒绝建立该会话
 				const pkg = await this._verifyPackage(serverDecrypted.p);
+				if (!this.channel[peerId]) return;
 				if (pkg.status === 'forged' || pkg.status === 'bad') {
 					this.logEvent('onMessage-client', 'identity verification failed: ' + pkg.status, 'error');
 					if (this.callbacks.onIdentityWarning) {
-						try { this.callbacks.onIdentityWarning(serverDecrypted.c, pkg.status) } catch (e) { /* ignore */ }
+						try { this.callbacks.onIdentityWarning(peerId, pkg.status) } catch (e) { /* ignore */ }
 					}
 					return
 				}
@@ -430,92 +452,125 @@ class AegisChat {
 					if (this.quantum && this.quantum.pqOnly) {
 						this.logEvent('onMessage-client', 'rejected unsigned (legacy) handshake under pqOnly', 'error');
 						if (this.callbacks.onIdentityWarning) {
-							try { this.callbacks.onIdentityWarning(serverDecrypted.c, 'legacy_blocked') } catch (e) { /* ignore */ }
+							try { this.callbacks.onIdentityWarning(peerId, 'legacy_blocked') } catch (e) { /* ignore */ }
 						}
 						return
 					}
 					this.logEvent('onMessage-client', 'peer handshake unsigned (legacy)', 'error');
 					if (this.callbacks.onIdentityWarning) {
-						try { this.callbacks.onIdentityWarning(serverDecrypted.c, 'legacy') } catch (e) { /* ignore */ }
+						try { this.callbacks.onIdentityWarning(peerId, 'legacy') } catch (e) { /* ignore */ }
 					}
 				}
-				this.channel[serverDecrypted.c].peerIdPub = pkg.idPub || null;
-				this.channel[serverDecrypted.c].identityVerified = (pkg.status === 'verified');
+				this.channel[peerId].peerIdPub = pkg.idPub || null;
+				this.channel[peerId].identityVerified = (pkg.status === 'verified');
 				// 安全:P2-9 bn.js 的 toString('hex') 会剥掉前导零,必须 padStart 补 0。
 				// 原 padEnd(64,'8') 在首字节为 0(概率 1/256)时会把共享秘密最后一字节覆盖成常量 0x88。
-				const _xssHex = this.channel[serverDecrypted.c].keys.derive(this.clientEc.keyFromPublic(pkg.xpub, 'hex').getPublic()).toString('hex').padStart(64, '0').substr(0, 64);
+				const _xssHex = this.channel[peerId].keys.derive(this.clientEc.keyFromPublic(pkg.xpub, 'hex').getPublic()).toString('hex').padStart(64, '0').substr(0, 64);
 				// 缓存原始 X25519 秘密(hex),供 PQ 混合密钥派生复用(不参与 password 的 xorHex)
-				this.channel[serverDecrypted.c].xssHex = _xssHex;
-				this.channel[serverDecrypted.c].peerXpk = pkg.xpub;
-				this.channel[serverDecrypted.c].shared = Buffer.from(this.xorHex(_xssHex, this.credentials.password), 'hex');
+				this.channel[peerId].xssHex = _xssHex;
+				this.channel[peerId].peerXpk = pkg.xpub;
+				this.channel[peerId].shared = Buffer.from(this.xorHex(_xssHex, this.credentials.password), 'hex');
 				// 安全:v2e 新会话密钥 → 重置接收序号(旧 epoch 的重放消息在新密钥下本就解不开)
-				this.channel[serverDecrypted.c].lastInSeq = 0;
+				this.channel[peerId].lastInSeq = 0;
 				this.sendMessage(this.encryptServerMessage({
 					a: 'c',
 					p: this.encryptClientMessage({
 						a: 'u',
 						p: this.credentials.username
-					}, this.channel[serverDecrypted.c].shared, serverDecrypted.c, this.channel[serverDecrypted.c]),
-					c: serverDecrypted.c
+					}, this.channel[peerId].shared, peerId, this.channel[peerId]),
+					c: peerId
 				}, this.serverShared))
+				// 安全:持久化的对端防降级下限(sticky floor)。若此前曾与该身份达成过 PQ,
+				// 不允许静默退回经典:自动拉起本端后量子并在激活前锁定(不发经典副本)。
+				const stickyFloor = this.channel[peerId].peerIdPub ? getFloor(this.channel[peerId].peerIdPub) : SUITE.CLASSICAL;
+				this.quantum.perPeer[peerId] = {
+					suite: SUITE.CLASSICAL,
+					floor: stickyFloor,
+					peerIdentity: this.channel[peerId].peerIdPub || null
+				};
+				if (rank(stickyFloor) >= rank(SUITE.PQ)) {
+					this.channel[peerId].floorRequiresPq = true;
+					if (!this.quantum.requested) {
+						this.enableQuantum().catch(() => {});
+					}
+				}
 				// 若本机已开启后量子且模块就绪,则在该会话建立后发起 PQ 协商
 				if (this.quantum.requested && this.kemImpl) {
-					this.beginPq(serverDecrypted.c)
+					this.beginPq(peerId)
 				}
-				// 安全:v2i 会话建立后自动比对安全码,身份被替换时立即告警
-				this._autoCheckSafety(serverDecrypted.c);
+				// 回放握手期间提前到达的端到端加密消息(如 a:'u')
+				const early = this.channel[peerId]._earlyMsgs;
+				if (early && early.length > 0) {
+					this.channel[peerId]._earlyMsgs = null;
+					for (const p of early) {
+						if (!this.channel[peerId] || !this.channel[peerId].shared) break;
+						this._handleEncryptedClientPayload(peerId, p);
+					}
+				}
 			} catch (error) {
 				this.logEvent('onMessage-client', error, 'error')
+			} finally {
+				if (this.channel[peerId]) {
+					this.channel[peerId]._handshakeInflight = false;
+				}
 			}
 			return
 		}
 		if (serverDecrypted.a === 'c' && this.channel[serverDecrypted.c] && this.channel[serverDecrypted.c].shared) {
-			const clientDecrypted = this.decryptClientMessage(serverDecrypted.p, this.channel[serverDecrypted.c].shared, serverDecrypted.c, this.channel[serverDecrypted.c]);
-			// 安全:P0-1 只记动作/类型,绝不 dump 端到端明文
-			this.logEvent('onMessage-client', clientDecrypted && clientDecrypted.a ? ('a=' + clientDecrypted.a + (clientDecrypted.t ? (' t=' + clientDecrypted.t) : '')) : 'n/a');
-			if (!this.isObject(clientDecrypted) || !this.isString(clientDecrypted.a)) {
-				return
-			}
-			// ---- PQ 协商控制消息(在既有会话密钥保护下交换)----
-			if (clientDecrypted.a === 'pq' || clientDecrypted.a === 'pqct' || clientDecrypted.a === 'pqok' || clientDecrypted.a === 'pqoff') {
-				this.handlePqMessage(serverDecrypted.c, clientDecrypted)
-				return
-			}
-			if (clientDecrypted.a === 'u' && this.isString(clientDecrypted.p) && clientDecrypted.p.match(/\S+/) && !this.channel[serverDecrypted.c].username) {
-				this.channel[serverDecrypted.c].username = clientDecrypted.p.replace(/^\s+/, '').replace(/\s+$/, '');
-				if (this.callbacks.onClientSecured) {
-					try {
-						this.callbacks.onClientSecured({
-							clientId: serverDecrypted.c,
-							username: this.channel[serverDecrypted.c].username
-						})
-					} catch (error) {
-						this.logEvent('onMessage-client-secured-callback', error, 'error')
-					}
+			this._handleEncryptedClientPayload(serverDecrypted.c, serverDecrypted.p);
+		}
+	}
+
+	_handleEncryptedClientPayload(peerId, encryptedPayload) {
+		const ch = this.channel[peerId];
+		if (!ch || !ch.shared) return;
+		const clientDecrypted = this.decryptClientMessage(encryptedPayload, ch.shared, peerId, ch);
+		// 安全:P0-1 只记动作/类型,绝不 dump 端到端明文
+		this.logEvent('onMessage-client', clientDecrypted && clientDecrypted.a ? ('a=' + clientDecrypted.a + (clientDecrypted.t ? (' t=' + clientDecrypted.t) : '')) : 'n/a');
+		if (!this.isObject(clientDecrypted) || !this.isString(clientDecrypted.a)) {
+			return
+		}
+		// ---- PQ 协商控制消息(在既有会话密钥保护下交换)----
+		if (clientDecrypted.a === 'pq' || clientDecrypted.a === 'pqct' || clientDecrypted.a === 'pqok' || clientDecrypted.a === 'pqoff') {
+			this.handlePqMessage(peerId, clientDecrypted)
+			return
+		}
+		if (clientDecrypted.a === 'u' && this.isString(clientDecrypted.p) && clientDecrypted.p.match(/\S+/) && !ch.username) {
+			ch.username = clientDecrypted.p.replace(/^\s+/, '').replace(/\s+$/, '');
+			if (this.callbacks.onClientSecured) {
+				try {
+					this.callbacks.onClientSecured({
+						clientId: peerId,
+						username: ch.username
+					})
+				} catch (error) {
+					this.logEvent('onMessage-client-secured-callback', error, 'error')
 				}
-				// 新对端会话建立:若本机已开启 PQ,补发协商;并刷新房间徽章(把该对端计入 total)
-				if (this.quantum.requested && this.kemImpl) {
-					this.beginPq(serverDecrypted.c)
-				}
-				this.emitQuantum()
-				return
-			}			if (!this.channel[serverDecrypted.c].username) {
-				return
 			}
-			if (clientDecrypted.a === 'm' && this.isString(clientDecrypted.t) && (this.isString(clientDecrypted.d) || this.isObject(clientDecrypted.d))) {
-				if (this.callbacks.onClientMessage) {
-					try {
-						this.callbacks.onClientMessage({
-							clientId: serverDecrypted.c,
-							username: this.channel[serverDecrypted.c].username,
-							type: clientDecrypted.t,
-							data: clientDecrypted.d
-						})
-					} catch (error) {
-						this.logEvent('onMessage-client-message-callback', error, 'error')
-					}
+			// 安全:v2i 拿到对端用户名后执行 TOFU 身份绑定检查(检测同房间同名成员的身份公钥替换)
+			this._autoCheckSafety(peerId);
+			// 新对端会话建立:若本机已开启 PQ,补发协商;并刷新房间徽章(把该对端计入 total)
+			if (this.quantum.requested && this.kemImpl) {
+				this.beginPq(peerId)
+			}
+			this.emitQuantum()
+			return
+		}
+		if (!ch.username) {
+			return
+		}
+		if (clientDecrypted.a === 'm' && this.isString(clientDecrypted.t) && (this.isString(clientDecrypted.d) || this.isObject(clientDecrypted.d))) {
+			if (this.callbacks.onClientMessage) {
+				try {
+					this.callbacks.onClientMessage({
+						clientId: peerId,
+						username: ch.username,
+						type: clientDecrypted.t,
+						data: clientDecrypted.d
+					})
+				} catch (error) {
+					this.logEvent('onMessage-client-message-callback', error, 'error')
 				}
-				return
 			}
 		}
 	}
@@ -654,8 +709,8 @@ class AegisChat {
 				let payloads = {};
 				for (const clientId in this.channel) {
 					if (this.channel[clientId].shared && this.channel[clientId].username) {
-						// 房间级"仅后量子":未协商 PQC 的对端只收到占位标记,真实内容不发经典副本
-						const locked = this.quantum.pqOnly && !this.peerIsPq(clientId);
+						// 房间级"仅后量子"或该对端存在持久化 PQ 下限:未协商 PQC 的对端只收到占位标记,真实内容不发经典副本
+						const locked = (this.quantum.pqOnly || !!this.channel[clientId].floorRequiresPq) && !this.peerIsPq(clientId);
 						payloads[clientId] = this.encryptClientMessage(
 							locked ? { a: 'm', t: 'pq_locked', d: {} } : { a: 'm', t: type, d: data },
 							this.channel[clientId].shared,
@@ -689,7 +744,7 @@ class AegisChat {
 	sendPrivateTo(clientId, obj) {
 		const ch = this.channel[clientId];
 		if (!ch || !ch.shared || !this.serverShared) return false;
-		const locked = this.quantum.pqOnly && !this.peerIsPq(clientId);
+		const locked = (this.quantum.pqOnly || !!ch.floorRequiresPq) && !this.peerIsPq(clientId);
 		const payload = locked ? { a: 'm', t: 'pq_locked', d: {} } : obj;
 		const relay = this.encryptServerMessage({
 			a: 'c',
@@ -736,10 +791,11 @@ class AegisChat {
 		return (decrypted)
 	}
 
-	// 安全:v2f AAD 绑定「房间 + 对端 + 消息类型」,防止跨上下文/跨用途的密文混淆
-	_aadFor(clientId, type) {
+	// 安全:v2f AAD 绑定「房间 + 发送方>接收方 + 消息类型」,防跨上下文/跨用途混淆与反射攻击
+	// 发送端传 (myClientId, peerId),接收端传 (peerId, myClientId),两端算出的 AAD 完全一致且带方向性
+	_aadFor(fromId, toId, type) {
 		return new TextEncoder().encode(
-			'aegis-v2|' + (this.credentials ? this.credentials.channel : '') + '|' + (clientId || '') + '|' + (type || '')
+			'aegis-v2|' + (this.credentials ? this.credentials.channel : '') + '|' + (fromId || '') + '>' + (toId || '') + '|' + (type || '')
 		)
 	}
 
@@ -759,7 +815,7 @@ class AegisChat {
 			const plain = new TextEncoder().encode(JSON.stringify(body));
 			const keyBytes = (key instanceof Uint8Array) ? key : new Uint8Array(key);
 			const nonce = crypto.getRandomValues(new Uint8Array(24));
-			const ct = xchacha20poly1305(keyBytes, nonce, this._aadFor(clientId, type)).encrypt(plain);
+			const ct = xchacha20poly1305(keyBytes, nonce, this._aadFor(this.myClientId, clientId, type)).encrypt(plain);
 			encrypted = Buffer.from(nonce).toString('base64') + '|' + type + '|' + Buffer.from(ct).toString('base64')
 		} catch (error) {
 			this.logEvent('encryptClientMessage', error, 'error')
@@ -778,7 +834,7 @@ class AegisChat {
 			const keyBytes = (key instanceof Uint8Array) ? key : new Uint8Array(key);
 			const nonce = new Uint8Array(Buffer.from(parts[0], 'base64'));
 			const ct = new Uint8Array(Buffer.from(parts[2], 'base64'));
-			const plain = xchacha20poly1305(keyBytes, nonce, this._aadFor(clientId, type)).decrypt(ct);
+			const plain = xchacha20poly1305(keyBytes, nonce, this._aadFor(clientId, this.myClientId, type)).decrypt(ct);
 			const obj = JSON.parse(new TextDecoder().decode(plain));
 			// 安全:v2e 重放保护 —— 序号必须严格递增,且时间戳在 ±5 分钟窗口内
 			if (ch && obj && typeof obj.n === 'number') {
@@ -935,23 +991,58 @@ class AegisChat {
 	}
 
 	_verifiedStore() {
-		try { return JSON.parse(localStorage.getItem('aegis_verified') || '{}') } catch (e) { return {} }
+		try {
+			const obj = JSON.parse(localStorage.getItem('aegis_verified') || '{}');
+			return obj && typeof obj === 'object' ? obj : {};
+		} catch (e) { return {} }
+	}
+
+	_bindingStore() {
+		try {
+			const obj = JSON.parse(localStorage.getItem('aegis_peer_bindings') || '{}');
+			return obj && typeof obj === 'object' ? obj : {};
+		} catch (e) { return {} }
+	}
+
+	_peerBindingKey(ch) {
+		if (!ch || !ch.username || !this.credentials || !this.credentials.channel) return null;
+		return this.credentials.channel + '|' + ch.username;
 	}
 
 	// 返回某对端的安全码与验证状态,供 UI 展示(成对:两端算出同一数字)
+	// 安全:同时检查 (1) 已验证公钥记录 aegis_verified 与 (2) 同房间+同用户名的 TOFU 绑定 aegis_peer_bindings,
+	// 当中间人替换对端身份公钥时,aegis_peer_bindings 中记录的旧 idPub 与当前 idPub 不符 → changed=true 立即告警。
 	async getPeerSafety(clientId) {
 		const ch = this.channel[clientId];
 		if (!ch) return null;
 		if (!ch.peerIdPub) return { idPub: null, verified: false, changed: false, unverified: true };
 		const myPub = await getIdentityPublicB64();
 		const sn = await pairSafetyNumber(myPub, ch.peerIdPub);
-		const rec = this._verifiedStore()[ch.peerIdPub];
+		const store = this._verifiedStore();
+		const recByPub = Object.prototype.hasOwnProperty.call(store, ch.peerIdPub) ? store[ch.peerIdPub] : null;
+		const bindings = this._bindingStore();
+		const bindKey = this._peerBindingKey(ch);
+		const recByName = (bindKey && Object.prototype.hasOwnProperty.call(bindings, bindKey)) ? bindings[bindKey] : null;
+
+		const peerKeyChanged = !!(recByName && recByName.idPub && recByName.idPub !== ch.peerIdPub);
+		const ownKeyChanged = !!(recByPub && recByPub.safety && recByPub.safety !== sn);
+		const changed = peerKeyChanged || ownKeyChanged;
+		const verified = !!(recByPub && recByPub.verified) && !peerKeyChanged;
+
+		// 首次在当前房间见到该用户名时写入 TOFU 绑定,供后续会话检测身份密钥被替换
+		if (bindKey && !recByName) {
+			try {
+				bindings[bindKey] = { idPub: ch.peerIdPub, safety: sn, verified };
+				localStorage.setItem('aegis_peer_bindings', JSON.stringify(bindings));
+			} catch (e) { /* ignore */ }
+		}
+
 		return {
 			idPub: ch.peerIdPub,
 			safety: sn,
-			verified: !!(rec && rec.verified),
-			changed: !!(rec && rec.safety && rec.safety !== sn),
-			firstSeen: !rec
+			verified,
+			changed,
+			firstSeen: !recByPub && !recByName
 		}
 	}
 
@@ -964,7 +1055,13 @@ class AegisChat {
 				const sn = await pairSafetyNumber(myPub, ch.peerIdPub);
 				const store = this._verifiedStore();
 				store[ch.peerIdPub] = { safety: sn, verified: true };
-				localStorage.setItem('aegis_verified', JSON.stringify(store))
+				localStorage.setItem('aegis_verified', JSON.stringify(store));
+				const bindKey = this._peerBindingKey(ch);
+				if (bindKey) {
+					const bindings = this._bindingStore();
+					bindings[bindKey] = { idPub: ch.peerIdPub, safety: sn, verified: true };
+					localStorage.setItem('aegis_peer_bindings', JSON.stringify(bindings));
+				}
 			} catch (e) { /* ignore */ }
 		})()
 	}
@@ -1057,11 +1154,14 @@ class AegisChat {
 		this.quantum.requested = false;
 		this.quantum.pqOnly = false; // 关闭后量子=完全回经典,不再发占位
 		try { localStorage.removeItem(this._pqIntentKey()); localStorage.removeItem(this._pqIntentKey() + '_only') } catch (e) { /* ignore */ }
-		// 先通知已激活 PQ 的对端同步降级(用当前 pqKey 加密),再本地回退
+		// 先通知已激活 PQ 的对端同步降级(用当前 pqKey 加密),并清除本房间对端的持久化下限(本地已显式授权降级)
 		for (const clientId in this.channel) {
-			if (this.channel[clientId].pqState === 'active') {
+			const ch = this.channel[clientId];
+			if (ch.pqState === 'active') {
 				this.sendClientControl(clientId, { a: 'pqoff' })
 			}
+			if (ch.peerIdPub) clearFloor(ch.peerIdPub);
+			ch.floorRequiresPq = false;
 		}
 		this.revertPq();
 		this.emitQuantum({ phase: 'disabled' });
@@ -1078,6 +1178,8 @@ class AegisChat {
 			if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
 			ch.pqState = null;
 			ch.helloReplied = false;
+			ch._confirmTag = null;
+			ch._pendingPeerConfirm = null;
 			this._wipePqSecrets(ch);
 			ch.kemPub = null;
 			ch.peerKemPub = null;
@@ -1098,6 +1200,8 @@ class AegisChat {
 			if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
 			ch.pqState = null;
 			ch.helloReplied = false;
+			ch._confirmTag = null;
+			ch._pendingPeerConfirm = null;
 			this._wipePqSecrets(ch);
 			ch.kemPub = null;
 			ch.peerKemPub = null;
@@ -1116,15 +1220,17 @@ class AegisChat {
 			if (rank(chosen) < rank(floor)) chosen = floor
 		}
 		if (peerIdentity) raiseFloor(peerIdentity, chosen);
-		this.quantum.perPeer[clientId] = { suite: chosen, floor: floor };
+		this.quantum.perPeer[clientId] = { suite: chosen, floor: floor, peerIdentity: peerIdentity || null };
 		if (this.channel[clientId]) this.channel[clientId].suite = chosen;
 		return chosen
 	}
 
 	clearPeerFloor(clientId) {
 		const p = this.quantum.perPeer[clientId];
+		const id = (p && p.peerIdentity) || (this.channel[clientId] && this.channel[clientId].peerIdPub) || null;
 		// 仅本地显式操作时清 floor(带外核对/用户主动降级入口)
-		if (p && p.floor) clearFloor(p.peerIdentity)
+		if (id) clearFloor(id);
+		if (this.channel[clientId]) this.channel[clientId].floorRequiresPq = false;
 	}
 
 	// ===== PQ 会话内协商(向后兼容:在既有加密会话里用 {a:'pq'} 控制消息换密钥) =====
@@ -1225,8 +1331,8 @@ class AegisChat {
 				// 我方 pqok 就永远不会切换,形成"一端后量子一端经典"的静默失联。
 				if (ch.pqKey && ch._confirmTag) {
 					this.sendClientControl(clientId, { a: 'pqok', c: ch._confirmTag })
-				} else {
-					this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub })
+				} else if (ch.kemPub) {
+					this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub, v: 2 })
 				}
 			}, 2500)
 		}
@@ -1237,6 +1343,45 @@ class AegisChat {
 			if (this.channel[clientId].shared && this.channel[clientId].username) {
 				this.beginPq(clientId)
 			}
+		}
+	}
+
+	// 当 ssOut 与 ssIn 均就绪且尚未派生 pqKey 时,派生混合密钥并发送密钥确认标签(支持 pq / pqct 任意到达顺序)
+	_tryFinalizePqKey(clientId, ch) {
+		if (!ch.ssOut || !ch.ssIn || ch.pqKey) return;
+		ch.pqKey = this._pqKeyFor(ch);
+		// 安全:v2a 附带密钥确认标签(不再发裸 pqok)
+		ch._confirmTag = this._pqB64(this._pqConfirmFor(ch));
+		this.sendClientControl(clientId, { a: 'pqok', c: ch._confirmTag });
+		if (ch._pendingPeerConfirm) {
+			const pending = ch._pendingPeerConfirm;
+			ch._pendingPeerConfirm = null;
+			this._applyPqConfirm(clientId, ch, pending);
+		}
+	}
+
+	_applyPqConfirm(clientId, ch, confirmB64) {
+		if (!ch.pqKey) return;
+		let peerTag = null;
+		try { peerTag = this._pqFromB64(confirmB64) } catch (e) { peerTag = null }
+		const expect = this._pqConfirmFor(ch);
+		if (!peerTag || !this._ctEqual(peerTag, new Uint8Array(expect))) {
+			this.logEvent('handlePqMessage', 'pq key confirmation failed', 'error');
+			// 确认失败 → 不切换,仅清理协商中间态并保留本端 KEM 密钥对,避免触发双方互相重置循环
+			this._wipePqSecrets(ch, { keepKem: true });
+			ch.helloReplied = false; ch._confirmTag = null; ch._pendingPeerConfirm = null;
+			return
+		}
+		// 允许对已激活对端重新切换(重协商后密钥刷新)
+		if (ch.shared !== ch.pqKey) {
+			ch.shared = ch.pqKey;           // 会话密钥切换为 ML-KEM 混合密钥
+			ch.pqState = 'active';
+			if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
+			// 安全:v2c 持久化记录该对端身份的 PQ 下限(sticky floor),跨会话"只升不降"
+			if (ch.peerIdPub) raiseFloor(ch.peerIdPub, SUITE.PQ);
+			ch.floorRequiresPq = true;
+			this.quantum.perPeer[clientId] = { suite: SUITE.PQ, floor: SUITE.PQ, peerIdentity: ch.peerIdPub || null };
+			this.emitQuantum()
 		}
 	}
 
@@ -1262,15 +1407,19 @@ class AegisChat {
 				if (msg.v !== 2) {
 					ch.peerLegacyPq = true;
 					this._wipePqSecrets(ch);
-					ch.helloReplied = false; ch._confirmTag = null;
+					ch.helloReplied = false; ch._confirmTag = null; ch._pendingPeerConfirm = null;
 					if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
 					return
 				}
-				// 对端 kemPub 变化 = 重新协商(如对方降级后重开)→ 重置本端状态,避免新旧密钥错配形成孤岛
+				// 对端 kemPub 变化 = 重新协商(如对方降级后重开)→ 重置协商中间态(保留本端 KEM 密钥,避免双方互相重置死循环)
 				if (ch.peerKemPub && ch.peerKemPub !== msg.k) {
-					this._wipePqSecrets(ch); ch.helloReplied = false;
-					ch._confirmTag = null;
+					this._wipePqSecrets(ch, { keepKem: true });
+					ch.helloReplied = false;
+					ch._confirmTag = null; ch._pendingPeerConfirm = null;
 					ch.pqState = 'negotiating';
+				}
+				if (ch.pqState === 'active' && ch.peerKemPub === msg.k) {
+					return
 				}
 				ch.peerKemPub = msg.k;
 				// 回发一次本端 kemPub(修复 hello 早于本本就绪被丢弃)
@@ -1278,11 +1427,21 @@ class AegisChat {
 					ch.helloReplied = true;
 					this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub, v: 2 })
 				}
-				if (!ch.ssOut) {
-					const enc = await this.kemImpl.encapsulate(this._pqFromB64(ch.peerKemPub));
-					ch.ssOut = enc.sharedSecret;
-					this.sendClientControl(clientId, { a: 'pqct', ct: this._pqB64(enc.ciphertext) })
+				// 安全:并发守卫 —— 双端同时开启 PQ 时两个 pq 包可能并发到达,
+				// 无 _encInflight 守卫会导致 encapsulate 执行两次并覆盖 ssOut,引发密钥确认失败。
+				if (!ch.ssOut && !ch._encInflight) {
+					ch._encInflight = true;
+					const targetPeerPub = ch.peerKemPub;
+					try {
+						const enc = await this.kemImpl.encapsulate(this._pqFromB64(targetPeerPub));
+						if (ch.peerKemPub !== targetPeerPub) return;
+						ch.ssOut = enc.sharedSecret;
+						this.sendClientControl(clientId, { a: 'pqct', ct: this._pqB64(enc.ciphertext) })
+					} finally {
+						ch._encInflight = false;
+					}
 				}
+				this._tryFinalizePqKey(clientId, ch)
 			} else if (msg.a === 'pqct') {
 				// 安全:v2b 乱序恢复:pqct 可能早于本端 kemPriv 就绪 → 先补齐密钥再解封装
 				if (!ch.kemPriv) { await this.ensureKemKeys(ch) }
@@ -1290,41 +1449,32 @@ class AegisChat {
 					ch.helloReplied = true;
 					this.sendClientControl(clientId, { a: 'pq', k: ch.kemPub, v: 2 })
 				}
+				if (ch.pqState === 'active' || ch.ssIn || ch._decInflight) return;
 				const ct = this._pqFromB64(msg.ct);
 				// 安全:v2a ML-KEM-768 密文固定 1088 字节,长度不符直接丢弃。
 				// ML-KEM 对无效密文走"隐式拒绝"(返回伪随机共享秘密而不抛错),所以长度校验
 				// 是唯一的前置防线;原实现 catch{ssIn=null} 永远拦不住被篡改/错配的密文。
 				if (!ct || ct.length !== 1088) { ch.ssIn = null; return }
-				ch.ssIn = await this.kemImpl.decapsulate(ct, ch.kemPriv);
-				if (ch.ssOut && ch.ssIn && !ch.pqKey) {
-					ch.pqKey = this._pqKeyFor(ch);
-					// 安全:v2a 附带密钥确认标签(不再发裸 pqok)
-					ch._confirmTag = this._pqB64(this._pqConfirmFor(ch));
-					this.sendClientControl(clientId, { a: 'pqok', c: ch._confirmTag })
+				const priv = ch.kemPriv;
+				if (!priv || priv.length === 0) return;
+				ch._decInflight = true;
+				try {
+					const ssIn = await this.kemImpl.decapsulate(ct, priv);
+					if (ch.kemPriv !== priv) return;
+					ch.ssIn = ssIn;
+				} finally {
+					ch._decInflight = false;
 				}
+				this._tryFinalizePqKey(clientId, ch)
 			} else if (msg.a === 'pqok') {
 				// 安全:v2a 密钥确认:必须本端已派生 pqKey 且对端标签校验通过才允许切换。
 				// 原实现收到裸 pqok 即切换 → 两端密钥错配时双方都切换,此后所有消息静默解密失败。
-				if (!ch.pqKey) return;
-				let peerTag = null;
-				try { peerTag = this._pqFromB64(msg.c) } catch (e) { peerTag = null }
-				const expect = this._pqConfirmFor(ch);
-				if (!peerTag || !this._ctEqual(peerTag, new Uint8Array(expect))) {
-					this.logEvent('handlePqMessage', 'pq key confirmation failed', 'error');
-					// 确认失败 → 不切换,重置协商以便重试(保持经典,不静默失联)
-					this._wipePqSecrets(ch);
-					ch.helloReplied = false; ch._confirmTag = null;
+				// 若 pqok 早于本端 pqKey 派生到达(乱序),先暂存标签待派生完成后立刻校验。
+				if (!ch.pqKey) {
+					if (typeof msg.c === 'string' && msg.c) ch._pendingPeerConfirm = msg.c;
 					return
 				}
-				// 允许对已激活对端重新切换(重协商后密钥刷新)
-				if (ch.shared !== ch.pqKey) {
-					ch.shared = ch.pqKey;           // 会话密钥切换为 ML-KEM 混合密钥
-					ch.pqState = 'active';
-					if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
-					// 安全:v2c 记录 floor=已达成 PQ,作为"只升不降"的本地依据
-					this.quantum.perPeer[clientId] = { suite: SUITE.PQ, floor: SUITE.PQ };
-					this.emitQuantum()
-				}
+				this._applyPqConfirm(clientId, ch, msg.c)
 			} else if (msg.a === 'pqoff') {
 				// 安全:v2c 只升不降:本端仍请求后量子时,忽略对端/中继发来的降级请求。
 				// 对端若真关闭了 PQ,正确结果是我方对其"锁定"(pqOnly),而不是我方降级 —— 
@@ -1347,6 +1497,7 @@ class AegisChat {
 				ch.kemPub = null;
 				ch.peerKemPub = null;
 				ch._confirmTag = null;
+				ch._pendingPeerConfirm = null;
 				ch._kemInflight = null;
 				delete this.quantum.perPeer[clientId];
 				this.emitQuantum()

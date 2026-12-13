@@ -9,13 +9,14 @@ const RATE_PER_SEC = 60;          // 每连接每秒补充令牌数(> 文件传�
 const RATE_BURST = 120;           // 突发容量
 
 // 安全:P1-5 统一安全响应头。
-// script-src 已去掉 'unsafe-inline',改用 hash 白名单(仅放行 index.html 里那段首屏防闪烁内联脚本);
-// 若那段内联脚本内容变更,必须重新计算 sha256 并更新此处,否则该脚本会被 CSP 拦截(页面仍可用,只是首屏会闪一下)。
+// script-src 已去掉 'unsafe-inline',改用 hash 白名单(仅放行 index.html 里那段首屏防闪烁内联脚本),
+// 并加入 'wasm-unsafe-eval'(仅允许 WebAssembly.instantiate 编译 ML-KEM-768 WASM,不放行 JS eval/Function)。
+// 若 index.html 那段内联脚本内容变更,必须重新计算 sha256 并更新此处。
 // style-src 暂留 'unsafe-inline'(内联 style 属性散落多处,收紧需跨文件重构,风险较高,列为后续项)。
 const SECURITY_HEADERS = {
   'Content-Security-Policy':
     "default-src 'self'; " +
-    "script-src 'self' 'sha256-U0LV7QgZ74x/xuBwkSr/d7J8QchfcdSC/l07Djz7yoE='; " +
+    "script-src 'self' 'wasm-unsafe-eval' 'sha256-U0LV7QgZ74x/xuBwkSr/d7J8QchfcdSC/l07Djz7yoE='; " +
     "style-src 'self' 'unsafe-inline'; " +
     "img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; " +
     "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",

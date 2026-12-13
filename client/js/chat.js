@@ -27,6 +27,22 @@ import {
 	t
 } from './util.i18n.js';
 
+// 安全:聊天图片仅放行标准位图 data:image/...;base64,... 与本地 blob: URL,
+// 拒绝外部 https://(防外链探测 IP/UA)、data:image/svg+xml(防 SVG 注入)与 javascript: 等。
+function sanitizeImageSrc(src) {
+	if (typeof src !== 'string') return '';
+	const s = src.trim();
+	if (/^data:image\/(png|jpe?g|gif|webp|bmp);base64,[A-Za-z0-9+/=\s]+$/i.test(s)) return s;
+	if (/^blob:/i.test(s)) return s;
+	return '';
+}
+
+function renderSafeImgTag(src) {
+	const clean = sanitizeImageSrc(src);
+	if (!clean) return '';
+	return `<img src="${escapeHTML(clean)}" alt="image" class="bubble-img">`;
+}
+
 // Render the chat area
 // 渲染聊天区域
 export function renderChatArea() {
@@ -65,10 +81,7 @@ export function addMsg(text, isHistory = false, msgType = 'text', timestamp = nu
 		if (typeof text === 'object' && text.images && Array.isArray(text.images)) {
 			// New multi-image format: {text: "", images: ["data:image...", "data:image..."]}
 			const messageText = text.text ? textToHTML(text.text) : '';
-			const imageElements = text.images.map(imgData => {
-				const safeImgSrc = escapeHTML(imgData).replace(/javascript:/gi, '');
-				return `<img src="${safeImgSrc}" alt="image" class="bubble-img">`;
-			}).join('');
+			const imageElements = text.images.map(imgData => renderSafeImgTag(imgData)).join('');
 					if (messageText && imageElements) {
 				// Mixed content: text + images
 				contentHtml = `<div class="mixed-content">
@@ -84,23 +97,24 @@ export function addMsg(text, isHistory = false, msgType = 'text', timestamp = nu
 			}
 		} else if (typeof text === 'object' && text.image) {
 			// Legacy single image format: {text: "", image: "data:image..."}
-			const safeImgSrc = escapeHTML(text.image).replace(/javascript:/gi, '');
+			const imgTag = renderSafeImgTag(text.image);
 			const messageText = text.text ? textToHTML(text.text) : '';
 			
-			if (messageText) {
+			if (messageText && imgTag) {
 				// Mixed content: text + image
 				contentHtml = `<div class="mixed-content">
 					<div class="message-text">${messageText}</div>
-					<img src="${safeImgSrc}" alt="image" class="bubble-img">
+					${imgTag}
 				</div>`;
-			} else {
+			} else if (imgTag) {
 				// Image only
-				contentHtml = `<img src="${safeImgSrc}" alt="image" class="bubble-img">`;
+				contentHtml = imgTag;
+			} else {
+				contentHtml = messageText;
 			}
 		} else {
 			// Legacy format: plain image data URL
-			const safeImgSrc = escapeHTML(text).replace(/javascript:/gi, '');
-			contentHtml = `<img src="${safeImgSrc}" alt="image" class="bubble-img">`;
+			contentHtml = renderSafeImgTag(text);
 		}
 	} else if (msgType === 'file' || msgType === 'file_private') {
 		// Handle file messages
@@ -141,10 +155,7 @@ export function addOtherMsg(msg, userName = '', avatar = '', isHistory = false, 
 		if (typeof msg === 'object' && msg.images && Array.isArray(msg.images)) {
 			// New multi-image format: {text: "", images: ["data:image...", "data:image..."]}
 			const messageText = msg.text ? textToHTML(msg.text) : '';
-			const imageElements = msg.images.map(imgData => {
-				const safeImgSrc = escapeHTML(imgData).replace(/javascript:/gi, '');
-				return `<img src="${safeImgSrc}" alt="image" class="bubble-img">`;
-			}).join('');
+			const imageElements = msg.images.map(imgData => renderSafeImgTag(imgData)).join('');
 					if (messageText && imageElements) {
 				// Mixed content: text + images
 				contentHtml = `<div class="mixed-content">
@@ -160,23 +171,24 @@ export function addOtherMsg(msg, userName = '', avatar = '', isHistory = false, 
 			}
 		} else if (typeof msg === 'object' && msg.image) {
 			// Legacy single image format: {text: "", image: "data:image..."}
-			const safeImgSrc = escapeHTML(msg.image).replace(/javascript:/gi, '');
+			const imgTag = renderSafeImgTag(msg.image);
 			const messageText = msg.text ? textToHTML(msg.text) : '';
 			
-			if (messageText) {
+			if (messageText && imgTag) {
 				// Mixed content: text + image
 				contentHtml = `<div class="mixed-content">
 					<div class="message-text">${messageText}</div>
-					<img src="${safeImgSrc}" alt="image" class="bubble-img">
+					${imgTag}
 				</div>`;
-			} else {
+			} else if (imgTag) {
 				// Image only
-				contentHtml = `<img src="${safeImgSrc}" alt="image" class="bubble-img">`;
+				contentHtml = imgTag;
+			} else {
+				contentHtml = messageText;
 			}
 		} else {
 			// Legacy format: plain image data URL
-			const safeImgSrc = escapeHTML(msg).replace(/javascript:/gi, '');
-			contentHtml = `<img src="${safeImgSrc}" alt="image" class="bubble-img">`;
+			contentHtml = renderSafeImgTag(msg);
 		}
 	} else if (msgType === 'file' || msgType === 'file_private') {
 		// Handle file messages
@@ -268,15 +280,15 @@ export function setupImagePreview() {
 // Show the image modal
 // 显示图片模态框
 export function showImageModal(src) {
-	// 安全:P0-5 src 取自 target.src(经浏览器 URL 解析后的序列化值,data: 的 opaque path 不编码引号),
-	// 绝不能拼进 innerHTML。改为固定骨架 + 属性赋值 + 协议白名单。
-	if (typeof src !== 'string' || !/^(https?:|blob:|data:image\/(png|jpe?g|gif|webp|bmp);)/i.test(src)) {
+	// 安全:P0-5 与聊天区一致,仅放行标准位图 data:image/...;base64,... 与本地 blob: URL,拒绝外链与 SVG
+	const cleanSrc = sanitizeImageSrc(src);
+	if (!cleanSrc) {
 		return;
 	}
 	const modal = createElement('div', {
 		class: 'img-modal-bg'
 	}, `<div class="img-modal-blur"></div><div class="img-modal-content img-modal-content-overflow"><img class="img-modal-img" alt=""/><span class="img-modal-close">&times;</span></div>`);
-	modal.querySelector('img.img-modal-img').src = src;
+	modal.querySelector('img.img-modal-img').src = cleanSrc;
 	document.body.appendChild(modal);
 	on($('.img-modal-close', modal), 'click', () => modal.remove());
 	on(modal, 'click', (e) => {

@@ -488,6 +488,7 @@ body {
 .main-header-flex {
 	display: flex;
 	align-items: center;
+	min-width: 0;
 }
 
 .group-title-bold {
@@ -499,6 +500,8 @@ body {
 	margin-left: 10px;
 	font-size: 13px;
 	color: #888;
+	white-space: nowrap;
+	flex-shrink: 0;
 }
 
 .img-modal-content-overflow {

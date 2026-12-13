@@ -11,8 +11,37 @@ const MAX_FILE_BYTES = 200 * 1024 * 1024;      // 单文件/归档原始大小�
 const MAX_VOLUMES = 4096;                      // 分卷数上限(拒绝 new Array(4e9))
 const MAX_VOLUME_B64_LEN = 1024 * 1024;        // 单分卷 base64 字符串长度上限(256KB 原始 ≈ 342KB b64)
 const MAX_TRANSFERS = 16;                      // 同时在途传输数上限
+const MAX_PER_SENDER_RECEIVING = 4;            // 同一发送者并发未完成接收数上限(防单人占满 16 槽位)
+const TRANSFER_IDLE_TTL_MS = 2 * 60 * 1000;    // 未完成接收空闲超时回收(2 分钟)
+const TRANSFER_DONE_TTL_MS = 30 * 60 * 1000;   // 已完成未下载传输过期回收(30 分钟)
 const MAX_INFLATE_BYTES = 512 * 1024 * 1024;   // 解压后体积上限(压缩炸弹防护)
 const MAX_ARCHIVE_FILES = 512;                 // 归档内文件数上限
+
+// 安全:统一净化落盘文件名(去路径分隔符、控制字符、前导点并限长)
+function sanitizeDownloadName(name) {
+	return String(name || '')
+		.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_')
+		.replace(/^\.+/, '_')
+		.slice(0, 255) || 'file';
+}
+
+// 安全:回收长期空闲/过期的传输槽位,防止恶意成员发残缺 file_start 永久耗尽 MAX_TRANSFERS
+function pruneStaleTransfers() {
+	const now = Date.now();
+	for (const [id, tr] of window.fileTransfers.entries()) {
+		if (!tr) { window.fileTransfers.delete(id); continue; }
+		const last = tr.lastActivity || tr.createdAt || 0;
+		if (tr.status === 'receiving' && (now - last > TRANSFER_IDLE_TTL_MS)) {
+			tr.volumeData = [];
+			tr.receivedVolumes = new Set();
+			window.fileTransfers.delete(id);
+		} else if ((tr.status === 'completed' || tr.status === 'failed') && (now - last > TRANSFER_DONE_TTL_MS)) {
+			tr.volumeData = [];
+			tr.receivedVolumes = new Set();
+			window.fileTransfers.delete(id);
+		}
+	}
+}
 
 // File transfer state management
 // 文件传输状态管理
@@ -247,7 +276,7 @@ async function decompressVolumesToFile(volumes, fileName, originalHash = null) {
 					const url = URL.createObjectURL(blob);
 					const a = document.createElement('a');
 					a.href = url;
-					a.download = fileName;
+					a.download = sanitizeDownloadName(fileName);
 					document.body.appendChild(a);
 					a.click();
 					document.body.removeChild(a);
@@ -329,7 +358,7 @@ async function decompressArchiveToFiles(volumes, fileManifest, archiveHash = nul
 						dataOffset += fileSize;
 
 						// 安全:净化文件名(去路径分隔符与控制字符),避免落盘到意外路径
-						fileName = fileName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 255) || 'file';
+						fileName = sanitizeDownloadName(fileName);
 
 						// Create and download file
 						const blob = new Blob([fileData]);
@@ -672,10 +701,18 @@ function handleFileStart(message, isPrivate) {
 	if (!Number.isFinite(originalSize) || originalSize < 0 || originalSize > MAX_FILE_BYTES) return;
 	if (typeof fileName !== 'string' || fileName.length > 512) return;
 	if (isArchive && (!Array.isArray(fileManifest) || fileManifest.length > MAX_ARCHIVE_FILES)) return;
-	// 禁止覆盖在途传输(防 fileId 抢占/投毒),并限制同时在途数量
+	// 禁止覆盖在途传输(防 fileId 抢占/投毒),先回收过期槽位再检查全局及单发送者上限
+	pruneStaleTransfers();
 	if (window.fileTransfers.has(fileId)) return;
 	if (window.fileTransfers.size >= MAX_TRANSFERS) return;
+	const senderKey = typeof userName === 'string' ? userName : '';
+	let senderReceiving = 0;
+	for (const tr of window.fileTransfers.values()) {
+		if (tr && tr.status === 'receiving' && (tr.userName || '') === senderKey) senderReceiving++;
+	}
+	if (senderReceiving >= MAX_PER_SENDER_RECEIVING) return;
 
+	const now = Date.now();
 	const fileTransfer = {
 		fileId,
 		fileName,
@@ -686,6 +723,8 @@ function handleFileStart(message, isPrivate) {
 		volumeData: new Array(totalVolumes),
 		receivedBytes: 0,
 		status: 'receiving',
+		createdAt: now,
+		lastActivity: now,
 		originalHash,
 		archiveHash,
 		fileCount,
@@ -741,6 +780,7 @@ function handleFileVolume(message) {
 	transfer.receivedVolumes.add(volumeIndex);
 	transfer.volumeData[volumeIndex] = volumeData;
 	transfer.receivedBytes = (transfer.receivedBytes || 0) + volumeData.length;
+	transfer.lastActivity = Date.now();
 	// 累计超预算(声明大小不可信)→ 直接放弃该传输,防止内存被打满
 	if (transfer.receivedBytes > MAX_FILE_BYTES * 2) {
 		window.fileTransfers.delete(fileId);
@@ -763,6 +803,7 @@ function handleFileComplete(message) {
 		if (!transfer.receivedVolumes.has(i)) return;
 	}
 	transfer.status = 'completed';
+	transfer.lastActivity = Date.now();
 	updateFileProgress(fileId);
 }
 

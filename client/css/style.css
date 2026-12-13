@@ -154,7 +154,7 @@ flex-direction: column;
 }
 
 /* Language switcher specific styles */
-/* 语言切换器专用样式 */npx browserify ChatCrypt.cjs -o ChatCrypt.js
+/* 语言切换器专用样式 */
 .language-current {
 	font-weight: 500;
 	color: #30a8f7;
@@ -524,7 +524,7 @@ flex-direction: column;
 	min-height: 30px;
 	position: relative;
 	z-index: 3;
-	overflow: hidden;
+	overflow: visible;
 }
 
 .main-header-center {

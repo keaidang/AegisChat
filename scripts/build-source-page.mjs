@@ -210,6 +210,8 @@ fs.writeFileSync(path.join(OUT, 'SHA256SUMS'), sums.join('\n') + '\n');
 const feSrc = path.join(ROOT, 'source-page', 'index.html');
 if (fs.existsSync(feSrc)) fs.copyFileSync(feSrc, path.join(OUT, 'index.html'));
 else console.warn('未找到前端模板 source-page/index.html,dist-source 内不会生成 index.html');
+const feJs = path.join(ROOT, 'source-page', 'app.js');
+if (fs.existsSync(feJs)) fs.copyFileSync(feJs, path.join(OUT, 'app.js'));
 
 // ---------- 摘要 ----------
 console.log('\n=== 源码审计页构建摘要 ===');

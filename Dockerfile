@@ -98,6 +98,13 @@ http {
     server {
         listen 80;
         server_name localhost;
+
+        # 安全响应头(与 Worker 侧保持一致;HSTS 由外层 TLS 终止代理按需添加)
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-U0LV7QgZ74x/xuBwkSr/d7J8QchfcdSC/l07Djz7yoE='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Permissions-Policy "geolocation=(), microphone=(), camera=(), interest-cohort=()" always;
         
         # Main location block - handles both HTTP and WebSocket
         # 主位置块 - 处理 HTTP 和 WebSocket

@@ -1053,7 +1053,7 @@ export async function openSafetyModal(clientId, name) {
 		<p class="q-body" style="color:${stateColor};">${stateLine}</p>
 		<div class="q-modal-actions">
 			<button class="q-cancel q-btn q-btn-ghost">${t('quantum.cancel', 'Cancel')}</button>
-			${info.verified ? '' : '<button class="q-verify q-btn q-btn-primary">' + t('identity.mark_verified', '标记已验证') + '</button>'}
+			${(info.verified && !info.changed) ? '' : '<button class="q-verify q-btn q-btn-primary">' + t('identity.mark_verified', '标记已验证') + '</button>'}
 		</div>
 	`);
 	overlay.querySelector('.q-cancel').onclick = close;

@@ -51,6 +51,13 @@ const config = {
 	debug: false
 };
 
+// 安全:与 Worker 端保持一致的硬上限与令牌桶限速
+const MAX_CLIENTS = 200;
+const MAX_ROOM_SIZE = 30;
+const MAX_MSG_BYTES = 8 * 1024 * 1024;
+const RATE_PER_SEC = 60;
+const RATE_BURST = 120;
+
 
 const wss = new ws.Server({
 	host: config.wsHost,
@@ -61,17 +68,33 @@ const wss = new ws.Server({
 console.log('server started', config.wsHost, config.wsPort);
 
 
-var clients = {};
-var channels = {};
+// 安全:P0-4 使用无原型对象,杜绝 '__proto__'/'constructor' 等房间名导致的原型链注入
+const clients = Object.create(null);
+const channels = Object.create(null);
 
 // WebSocket server connection event handler
 // WebSocket 服务器连接事件处理程序
-wss.on('connection', (connection) => {
+wss.on('connection', (connection, request) => {
 
 	if (
 		!connection
 	) {
 		return;
+	}
+
+	// 安全:P1-4 CSWSH 防护 —— 浏览器跨站来源禁止驱动中继;原生客户端(无 Origin)放行
+	if (request && request.headers && request.headers.origin && request.headers.host) {
+		let originHost = '';
+		try {
+			originHost = new URL(request.headers.origin).host;
+		} catch (e) {
+			closeConnection(connection);
+			return;
+		}
+		if (originHost !== request.headers.host) {
+			closeConnection(connection);
+			return;
+		}
 	}
 
 
@@ -97,7 +120,8 @@ wss.on('connection', (connection) => {
 
 	if (
 		!clientId ||
-		clients[clientId]
+		clients[clientId] ||
+		Object.keys(clients).length >= MAX_CLIENTS
 	) {
 		closeConnection(connection);
 		return;
@@ -110,14 +134,19 @@ wss.on('connection', (connection) => {
 		connection: connection,
 		seen: getTime(),
 		key: null,
-		channel: null
+		shared: null,
+		channel: null,
+		tokens: RATE_BURST,
+		lastRefill: getTime()
 	};
 
 	try {
 		logEvent('sending-public-key', clientId, 'debug');
+		// 安全:Phase3-2 附带 self=本连接的 clientId,供客户端构造方向性 AAD 与成员列表自识别
 		sendMessage(connection, JSON.stringify({
 			type: 'server-key',
-			key: config.rsaPublic
+			key: config.rsaPublic,
+			self: clientId
 		}));
 	} catch (error) {
 		logEvent('sending-public-key', error, 'error');
@@ -125,7 +154,12 @@ wss.on('connection', (connection) => {
 
 
 
-	connection.on('message', (message) => {
+	connection.on('message', (rawMessage, isBinary) => {
+
+		if (isBinary) {
+			return;
+		}
+		const message = Buffer.isBuffer(rawMessage) ? rawMessage.toString('utf8') : rawMessage;
 
 		if (
 			!isString(message) ||
@@ -141,6 +175,21 @@ wss.on('connection', (connection) => {
 		) {
 			sendMessage(connection, 'pong');
 			return;
+		}
+
+		// 安全:P1-2 令牌桶限速
+		{
+			const c = clients[clientId];
+			const now = getTime();
+			const elapsed = Math.max(0, now - (c.lastRefill || now));
+			c.tokens = Math.min(RATE_BURST, (typeof c.tokens === 'number' ? c.tokens : RATE_BURST) + (elapsed / 1000) * RATE_PER_SEC);
+			c.lastRefill = now;
+			if (c.tokens < 1) {
+				logEvent('rate-limit', clientId, 'error');
+				closeConnection(connection);
+				return;
+			}
+			c.tokens -= 1;
 		}
 
 		logEvent('message', [clientId, message], 'debug');
@@ -178,12 +227,15 @@ wss.on('connection', (connection) => {
 		}
 
 		if (
-			clients[clientId].shared &&
-			message.length <= (8 * 1024 * 1024)
+			clients[clientId].shared
 		) {
-
+			const byteLen = Buffer.byteLength(message, 'utf8');
+			if (byteLen > MAX_MSG_BYTES) {
+				logEvent('message-too-large', [clientId, byteLen], 'error');
+				closeConnection(connection);
+				return;
+			}
 			processEncryptedMessage(clientId, message);
-
 		}
 
 	});
@@ -194,61 +246,31 @@ wss.on('connection', (connection) => {
 
 		logEvent('close', [clientId, event], 'debug');
 
+		const selfClient = clients[clientId];
+		if (!selfClient) {
+			return;
+		}
 
-		const channel = clients[clientId].channel;
+		const channel = selfClient.channel;
 
 		if (
 			channel &&
 			channels[channel]
 		) {
-
-			channels[channel].splice(channels[channel].indexOf(clientId), 1);
-
-			if (
-				channels[channel].length === 0
-			) {
-
-
-				delete(channels[channel]);
-
-			} else {
-
-
-				try {
-
-					const members = channels[channel];
-
-					for (
-						const member of members
-					) {
-
-						const client = clients[member];
-
-						if (
-							isClientInChannel(client, channel)
-						) {
-							sendMessage(client.connection, encryptMessage({
-								a: 'l',
-								p: members.filter((value) => {
-									return (
-										value !== member ?
-										true :
-										false
-									);
-								})
-							}, client.shared));
-						}
-
-					}
-
-				} catch (error) {
-					logEvent('close-list', [clientId, error], 'error');
-				}
-
+			const members = channels[channel];
+			const pos = members.indexOf(clientId);
+			if (pos >= 0) {
+				members.splice(pos, 1);
 			}
 
+			if (
+				members.length === 0
+			) {
+				delete(channels[channel]);
+			} else {
+				broadcastMemberList(channel, { leaveId: clientId });
+			}
 		}
-
 
 		if (
 			clients[clientId]
@@ -307,6 +329,13 @@ const handleJoinChannel = (clientId, decrypted) => {
 	try {
 		const channel = decrypted.p;
 
+		const existing = channels[channel];
+		if (existing && existing.length >= MAX_ROOM_SIZE) {
+			logEvent('room-full', [clientId, channel], 'error');
+			closeConnection(clients[clientId].connection);
+			return;
+		}
+
 		clients[clientId].channel = channel;
 
 		if (!channels[channel]) {
@@ -315,7 +344,7 @@ const handleJoinChannel = (clientId, decrypted) => {
 			channels[channel].push(clientId);
 		}
 
-		broadcastMemberList(channel);
+		broadcastMemberList(channel, { joinId: clientId });
 
 	} catch (error) {
 		logEvent('message-join', [clientId, error], 'error');
@@ -393,22 +422,27 @@ const handleChannelMessage = (clientId, decrypted) => {
 	}
 };
 
-// Broadcast member list to channel
-// 向频道广播成员列表
-const broadcastMemberList = (channel) => {
+// Broadcast member list to channel (incremental l+/l- matches Worker protocol)
+// 向频道广播成员列表(与 Worker 协议一致的增量广播)
+const broadcastMemberList = (channel, opts) => {
 	try {
 		const members = channels[channel];
+		if (!members) return;
+		const joinId = opts && opts.joinId;
+		const leaveId = opts && opts.leaveId;
 
 		for (const member of members) {
 			const client = clients[member];
 
 			if (isClientInChannel(client, channel)) {
-				const filteredMembers = members.filter(value => value !== member);
-
-				const listObj = {
-					a: 'l',
-					p: filteredMembers
-				};
+				let listObj;
+				if (leaveId) {
+					listObj = { a: 'l-', p: [leaveId] };
+				} else if (joinId && member !== joinId) {
+					listObj = { a: 'l+', p: [joinId] };
+				} else {
+					listObj = { a: 'l', p: members.filter(value => value !== member) };
+				}
 
 				const encrypted = encryptMessage(listObj, client.shared);
 				sendMessage(client.connection, encrypted);
@@ -491,6 +525,8 @@ const sendMessage = (connection, message) => {
 };
 
 
+// 安全:v2h 与 Worker 端及前端保持一致,使用 AES-256-GCM 认证加密
+// 格式: b64(iv) | b64(ct || tag)
 const encryptMessage = (message, key) => {
 
 	let encrypted = '';
@@ -499,15 +535,12 @@ const encryptMessage = (message, key) => {
 
 		const messageBuffer = Buffer.from(JSON.stringify(message), 'utf8');
 
-		const paddedBuffer = (messageBuffer.length % 16) !== 0 ?
-			Buffer.concat([messageBuffer, Buffer.alloc(16 - (messageBuffer.length % 16))]) :
-			messageBuffer;
+		const iv = crypto.randomBytes(12);
+		const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+		const ct = Buffer.concat([cipher.update(messageBuffer), cipher.final()]);
+		const tag = cipher.getAuthTag();
 
-		const iv = crypto.randomBytes(16);
-		const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
-		cipher.setAutoPadding(false);
-
-		encrypted = iv.toString('base64') + '|' + cipher.update(paddedBuffer, '', 'base64') + cipher.final('base64');
+		encrypted = iv.toString('base64') + '|' + Buffer.concat([ct, tag]).toString('base64');
 
 	} catch (error) {
 		logEvent('encryptMessage', error, 'error');
@@ -524,17 +557,19 @@ const decryptMessage = (message, key) => {
 
 	try {
 
-		const parts = message.split('|');
-		const decipher = crypto.createDecipheriv(
-			'aes-256-cbc',
-			key,
-			Buffer.from(parts[0], 'base64')
-		);
+		const parts = String(message).split('|');
+		if (parts.length !== 2) return ({});
+		const iv = Buffer.from(parts[0], 'base64');
+		const blob = Buffer.from(parts[1], 'base64');
+		if (blob.length < 16) return ({});
+		const ct = blob.subarray(0, blob.length - 16);
+		const tag = blob.subarray(blob.length - 16);
 
-		decipher.setAutoPadding(false);
+		const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+		decipher.setAuthTag(tag);
 
-		const decryptedText = decipher.update(parts[1], 'base64', 'utf8') + decipher.final('utf8');
-		decrypted = JSON.parse(decryptedText.replace(/\0+$/, ''));
+		const plain = Buffer.concat([decipher.update(ct), decipher.final()]);
+		decrypted = JSON.parse(plain.toString('utf8'));
 
 	} catch (error) {
 		logEvent('decryptMessage', error, 'error');

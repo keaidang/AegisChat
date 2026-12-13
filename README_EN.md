@@ -35,7 +35,7 @@ AegisChat is a truly end-to-end encrypted (E2EE) chat system with a complete zer
 
 On top of that, AegisChat offers **two security levels**, switchable per room:
 
-- **Classical mode (default)**: Curve25519 end-to-end key agreement + ChaCha20 for message bodies. Works out of the box with zero extra overhead.
+- **Classical mode (default)**: Curve25519 end-to-end key agreement + XChaCha20-Poly1305 AEAD for message bodies. Works out of the box with zero extra overhead.
 - **🛡 Post-quantum mode (optional)**: layers **X25519 + ML-KEM-768 hybrid key agreement** (the NIST-standardized post-quantum KEM) on top of the classical base, defending against "harvest-now, decrypt-later (HNDL)" attacks. Enabling it requires all members to re-negotiate in place, and the server **cannot silently downgrade**.
 
 ### System Architecture
@@ -50,7 +50,7 @@ On top of that, AegisChat offers **two security levels**, switchable per room:
 
 **What it does**:
 - Each peer's session key is derived from a **hybrid** of `X25519 (classical fallback) + ML-KEM-768 (quantum-resistant)`. Even if one is broken in the future, the other still protects you — security only goes up, never down.
-- Key derivation now uses standard **HKDF** (binding the suite, room, and both identities into the info) and **AES-GCM authenticated encryption** (tamper-evident integrity).
+- Key derivation uses standard **HKDF** (binding the room, both ephemeral keys, and room password into the derivation), end-to-end messages use **XChaCha20-Poly1305 AEAD** (tamper-evident, with directional AAD and replay sequence numbers), and the relay channel uses **AES-256-GCM**.
 - The negotiated suite is **bound into the key**: any handshake result below a peer's recorded security floor makes the derived keys mismatch and decryption fail outright — so a downgrade is not silently allowed, it breaks the session.
 
 **Why it is opt-in (the cost)**: Browsers don't yet natively support post-quantum algorithms, so an enabling client downloads a one-time ~0.6–1 MB WebAssembly crypto module, handshake public keys grow from 32 B to ~1.2 KB (~30× wire size), and each peer spends a few extra ms of CPU during handshake. That's why the mode is **off by default and enabled per room**; the vast majority of users stay on the zero-overhead classical mode.
@@ -77,7 +77,9 @@ On top of that, AegisChat offers **two security levels**, switchable per room:
 
 ### Room Password Mechanism
 
-Room passwords serve as **key derivation factors** in end-to-end encryption: `Final Shared Key = ECDH_Shared_Key XOR SHA256(Room Password)`
+Room passwords are stretched via **PBKDF2-HMAC-SHA256 (300,000 iterations, salted with the room hash)** and mixed into end-to-end key derivation:
+- Classical mode: `Final Shared Key = ECDH_Shared_Key XOR PBKDF2(Room Password, Room Hash)`
+- Post-quantum mode: the derived password factor is also mixed into the HKDF IKM (`X25519 || ML-KEM shared secrets || PBKDF2(Room Password)`)
 
 - **Password Error Isolation**: Rooms with different passwords cannot decrypt each other's messages
 - **Server Blind Spot**: The server can never know the room password
@@ -94,10 +96,10 @@ Room passwords serve as **key derivation factors** in end-to-end encryption: `Fi
 - Establishes shared keys through Elliptic Curve Diffie-Hellman key exchange protocol
 - Each client has an independent encrypted channel with the server
 
-#### Layer 3: Hybrid Symmetric Encryption
-- **Server Communication**: Uses AES-256-CBC to encrypt control messages between client and server
-- **Client Communication**: Uses ChaCha20 to encrypt actual chat content between clients
-- Each message uses independent initialization vectors (IV) and nonces
+#### Layer 3: Hybrid Authenticated Symmetric Encryption (AEAD)
+- **Server Communication**: Uses **AES-256-GCM** to authenticate and encrypt control messages between client and server
+- **Client Communication**: Uses **XChaCha20-Poly1305** (24-byte random nonce + directional room/peer AAD + monotonic replay sequence numbers) to encrypt chat content between clients
+- Each message uses an independent random IV/nonce; any bit-flip or cross-context replay is rejected on authentication
 
 ## 🔄 Complete Encryption Process
 
@@ -150,11 +152,11 @@ sequenceDiagram
 
 ## 🛠️ Technical Implementation
 
-- **Web Cryptography API**: Native browser encryption implementation with hardware acceleration
-- **elliptic.js**: Elliptic curve cryptography library implementing Curve25519 and P-384
-- **aes-js**: Pure JavaScript AES implementation supporting multiple modes
-- **js-chacha20**: JavaScript implementation of ChaCha20 stream cipher
-- **js-sha256**: SHA-256 hash algorithm implementation
+- **Web Cryptography API**: Native browser cryptography (RSA-2048, ECDH P-384, ECDSA P-256, PBKDF2-HMAC-SHA256) with hardware acceleration
+- **@noble/ciphers**: Audited pure-JavaScript AEAD library implementing XChaCha20-Poly1305 and AES-256-GCM
+- **@rabbit-company/ml-kem**: RustCrypto FIPS 203 WebAssembly ML-KEM-768 implementation (lazily loaded on demand)
+- **elliptic.js**: Elliptic curve cryptography library implementing Curve25519
+- **js-sha256**: SHA-256 and HMAC-SHA256 (HKDF) implementation
 
 ## 🔬 Security Verification
 
@@ -193,7 +195,7 @@ AegisChat is a fork (derivative work) of **[shuaiplus/NodeCrypt](https://github.
 
 - **Rename & branding**: NodeCrypt → **AegisChat**; new landing hero, manual light/dark toggle, dark-mode fixes.
 - **Post-quantum (PQC, FIPS 203)**: optional per-peer **X25519 + ML-KEM-768** hybrid session keys (browser wasm, runtime self-test, never falsely claims readiness); suite negotiation, upgrade-only gate, re-negotiation.
-- **Message authentication (H2)**: client messages moved from unauthenticated ChaCha20/CBC to **ChaCha20-Poly1305 (AEAD)**; key derivation via **HKDF** (domain separation).
+- **Message authentication (H2)**: client messages upgraded from unauthenticated ChaCha20 to **XChaCha20-Poly1305 (AEAD + directional AAD + replay protection)**, relay channel upgraded from AES-CBC to **AES-256-GCM**; post-quantum key derivation via **HKDF** (domain separation + key confirmation).
 - **Identity authentication (H1)**: long-term identity key (ECDSA P-256) **signs the handshake; peers verify** and reject tampered keys; pairwise out-of-band safety number.
 - **PQC-only mode**: room-level toggle so non-upgraded members only see a placeholder, eliminating the classical-copy leak.
 - **Quick start**: public room / encrypted room (random strong credentials + auto-copied share link) / **appointment room (QR of the join link, save/print)**.
