@@ -8,11 +8,15 @@ const MAX_MSG_BYTES = 8 * 1024 * 1024;  // 单条消息字节上限(按 UTF-8 �
 const RATE_PER_SEC = 60;          // 每连接每秒补充令牌数(> 文件传输 50/s)
 const RATE_BURST = 120;           // 突发容量
 
-// 安全:P1-5 统一安全响应头。script/style 暂留 'unsafe-inline'(index.html 首屏内联脚本 +
-// 少量内联 onclick/style),已阻断远程脚本、object 嵌入、frame 劫持;待 P2-26 内联治理后再收紧。
+// 安全:P1-5 统一安全响应头。
+// script-src 已去掉 'unsafe-inline',改用 hash 白名单(仅放行 index.html 里那段首屏防闪烁内联脚本);
+// 若那段内联脚本内容变更,必须重新计算 sha256 并更新此处,否则该脚本会被 CSP 拦截(页面仍可用,只是首屏会闪一下)。
+// style-src 暂留 'unsafe-inline'(内联 style 属性散落多处,收紧需跨文件重构,风险较高,列为后续项)。
 const SECURITY_HEADERS = {
   'Content-Security-Policy':
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+    "default-src 'self'; " +
+    "script-src 'self' 'sha256-U0LV7QgZ74x/xuBwkSr/d7J8QchfcdSC/l07Djz7yoE='; " +
+    "style-src 'self' 'unsafe-inline'; " +
     "img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; " +
     "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
