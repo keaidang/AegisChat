@@ -60,12 +60,45 @@
 	font-size: 14px;
 	line-height: 1.6;
 	color: var(--nc-text, #444);
+	margin: 0 0 14px;
 }
 .q-list {
 	font-size: 13px;
 	line-height: 1.7;
 	color: var(--nc-text-muted, #444);
 	padding-left: 18px;
+}
+/* 清晰的图标信息行:图标固定列宽,文字左对齐换行 */
+.q-info {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 4px 0 16px;
+}
+.q-info-row {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	font-size: 13.5px;
+	line-height: 1.55;
+	color: var(--nc-text-muted, #555);
+	text-align: left;
+}
+.q-info-row .ic {
+	flex: 0 0 20px;
+	text-align: center;
+	font-size: 15px;
+	line-height: 1.5;
+}
+.q-info-row b {
+	color: var(--nc-text, #333);
+	font-weight: 600;
+}
+.q-modal-actions {
+	display: flex;
+	gap: 10px;
+	justify-content: flex-end;
+	margin-top: 18px;
 }
 .q-modal-head {
 	margin-top: 0;

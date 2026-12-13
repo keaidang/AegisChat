@@ -718,23 +718,20 @@ export function openQuantumConfirmModal() {
 		return;
 	}
 	const { overlay, close } = modalShell(`
-		<h1 class="q-modal-head">🛡 ${t('quantum.modal_title', 'Enable post-quantum encryption?')}</h1>
-		<p class="q-body">${t('quantum.modal_body', 'Switch this room to a quantum-resistant key exchange.')}</p>
-		<ul class="q-list">
-			<li><strong>重协商 Renegotiation:</strong> ${t('quantum.modal_renegotiate', 'All members must re-negotiate in place.')}</li>
-			<li><strong>开销 Overhead:</strong> ${t('quantum.modal_overhead', 'Cost for members who enable it:')}</li>
-			<li style="margin-left:14px;">• ${t('quantum.modal_overhead_wasm', '~0.6-1MB WASM download')}</li>
-			<li style="margin-left:14px;">• ${t('quantum.modal_overhead_size', 'public keys 32B → ~1.2KB (~30x)')}</li>
-			<li style="margin-left:14px;">• ${t('quantum.modal_overhead_cpu', 'a few ms CPU per peer, one-time')}</li>
-			<li><strong>兼容 Compat:</strong> ${t('quantum.modal_compat', 'Old clients will show as not ready; no silent claim.')}</li>
-			<li><strong>降级 Downgrade:</strong> ${t('quantum.modal_downgrade', 'Cannot be silently downgraded by the server.')}</li>
-		</ul>
-		<div style="margin-top:2px;">
-			<a href="#" class="q-explain q-link">🛡 ${t('quantum.explain_link', 'What is post-quantum encryption?')}</a>
+		<h1 class="q-modal-head">🛡 开启抗量子加密?</h1>
+		<p class="q-body">把本房间切换为抗量子密钥协商(X25519 + ML-KEM-768 混合)。</p>
+		<div class="q-info">
+			<div class="q-info-row"><span class="ic">🔄</span><span><b>需全员重新协商</b>:每对会话就地重派密钥,不刷新页面;切换前的历史消息不追溯保护。</span></div>
+			<div class="q-info-row"><span class="ic">📥</span><span><b>开启的开销</b>:首次下载约 0.6–1MB 模块;握手公钥变大(约 30×);握手多花几毫秒 CPU。</span></div>
+			<div class="q-info-row"><span class="ic">⚠️</span><span><b>兼容性</b>:旧版客户端无法协商,会被标记为“未就绪”,房间不会谎称已抗量子。</span></div>
+			<div class="q-info-row"><span class="ic">🔒</span><span><b>不可静默降级</b>:开启后服务器无法退回经典;关闭需本地确认。</span></div>
 		</div>
-		<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;">
-			<button class="q-cancel q-btn q-btn-ghost">${t('quantum.cancel', 'Cancel')}</button>
-			<button class="q-ok q-btn q-btn-primary">${t('quantum.confirm', 'Enable & re-negotiate')}</button>
+		<div style="margin-bottom:6px;">
+			<a href="#" class="q-explain q-link">什么是抗量子加密?</a>
+		</div>
+		<div class="q-modal-actions">
+			<button class="q-cancel q-btn q-btn-ghost">取消</button>
+			<button class="q-ok q-btn q-btn-primary">开启并重新协商</button>
 		</div>
 	`);
 	overlay.querySelector('.q-explain').onclick = (e) => { e.preventDefault(); openPqExplainModal(); };
@@ -769,7 +766,7 @@ export function openPqExplainModal() {
 			${section(t('quantum.explain_cost_t', ''), t('quantum.explain_cost_b', ''))}
 			${section(t('quantum.explain_scope_t', ''), t('quantum.explain_scope_b', ''))}
 		</div>
-		<div style="display:flex;justify-content:flex-end;margin-top:8px;">
+		<div class="q-modal-actions">
 			<button class="q-ok q-btn q-btn-primary">${t('quantum.explain_close', 'Got it')}</button>
 		</div>
 	`);
@@ -783,7 +780,7 @@ export function openQuantumDisableModal() {
 	const { overlay, close } = modalShell(`
 		<h1 class="q-modal-head">⚠️ ${t('quantum.downgrade_confirm_title', 'Disable post-quantum mode?')}</h1>
 		<p class="q-body">${t('quantum.downgrade_warn', 'This lowers security to classical E2EE.')}</p>
-		<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;">
+		<div class="q-modal-actions">
 			<button class="q-cancel q-btn q-btn-ghost">${t('quantum.cancel', 'Cancel')}</button>
 			<button class="q-ok q-btn q-btn-danger">${t('quantum.downgrade_confirm', 'I understand, downgrade')}</button>
 		</div>
