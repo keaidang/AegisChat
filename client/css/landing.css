@@ -1,8 +1,15 @@
-/* AegisChat 登录页品牌区 + 快速开始按钮 */
+/* AegisChat — Ubuntu Terminal Landing Theme */
 
-/* 登录页整体上下左右居中 */
+body.login-page {
+	background-color: var(--nc-bg, #160912);
+	background-image: var(--nc-bg-glow, none);
+	overflow-y: auto;
+	height: auto;
+	min-height: 100dvh;
+}
+
 body.login-page .login-container {
-	min-height: 100vh;
+	min-height: 100dvh;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -11,134 +18,488 @@ body.login-page .login-container {
 	padding: 24px 16px;
 }
 
+/* ====== 品牌区 ====== */
 .brand-hero {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
 	text-align: center;
-	margin: 0 0 22px;
-	padding: 0 16px;
+	margin: 0 0 20px;
+	padding: 0 8px;
 }
-.brand-logo {
-	font-size: 40px;
-	line-height: 1;
+
+.brand-cmd {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 4px;
+	font-family: var(--nc-font-mono);
+	font-size: 12.5px;
+	color: var(--nc-text-muted);
 	margin-bottom: 6px;
-	filter: drop-shadow(0 4px 10px rgba(48, 168, 247, 0.25));
 }
+
+.brand-cmd .u {
+	color: var(--nc-prompt-user);
+	font-weight: 700;
+}
+
+.brand-cmd .p {
+	color: var(--nc-prompt-path);
+}
+
 .brand-name {
 	margin: 0;
-	font-size: 52px;
-	font-weight: 800;
-	letter-spacing: 0.5px;
-	line-height: 1.1;
-	color: var(--nc-text, #1f2328);
-	background: linear-gradient(90deg, #30a8f7, #7b5cff);
-	-webkit-background-clip: text;
-	background-clip: text;
-	-webkit-text-fill-color: transparent;
+	font-family: var(--nc-font-mono);
+	font-size: 32px;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+	line-height: 1.25;
+	color: var(--nc-text);
 }
+
+.brand-name .cursor {
+	display: inline-block;
+	width: 10px;
+	height: 26px;
+	background: var(--nc-accent);
+	vertical-align: -3px;
+	margin-left: 5px;
+	animation: aegis-blink 1.1s steps(1) infinite;
+}
+
+@keyframes aegis-blink {
+	0%, 49% { opacity: 1; }
+	50%, 100% { opacity: 0; }
+}
+
 .brand-tagline {
-	margin: 8px 0 0;
-	font-size: 14px;
-	color: var(--nc-text-muted, #57606a);
+	margin: 6px 0 0;
+	font-size: 12.5px;
+	line-height: 1.5;
+	color: var(--nc-text-muted);
 }
+
 .brand-tagline a.brand-pqc {
-	color: #30a8f7;
+	color: var(--nc-accent);
 	text-decoration: none;
 	font-weight: 600;
 }
-.brand-tagline a.brand-pqc:hover { text-decoration: underline; }
-.brand-chips {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	justify-content: center;
-	margin-top: 12px;
-}
-.brand-chips .chip {
-	font-size: 12px;
-	color: var(--nc-text-muted, #57606a);
-	background: var(--nc-surface-2, #f2f4f7);
-	border: 1px solid var(--nc-border, #e2e5e9);
-	border-radius: 999px;
-	padding: 4px 10px;
+
+.brand-tagline a.brand-pqc:hover {
+	text-decoration: underline;
 }
 
-/* 快速开始(卡片下方,独立区块) */
-.quick-start { width: 100%; max-width: 400px; margin: 16px auto 0; padding: 0 4px; }
+/* ====== Ubuntu GNOME Terminal 翻转卡片 ====== */
+body.login-page .flip-card {
+	width: 100%;
+	max-width: 392px;
+	height: 318px;
+}
+
+body.login-page .flip-card-front.term-window,
+body.login-page .flip-card-back.term-window {
+	padding: 0;
+	border-radius: 12px;
+	background: var(--nc-term-bg);
+	border: 1px solid var(--nc-border);
+	box-shadow: var(--nc-term-shadow);
+	overflow: hidden;
+	text-align: left;
+}
+
+.term-header {
+	height: 38px;
+	background: var(--nc-term-bar);
+	border-bottom: 1px solid var(--nc-term-bar-border);
+	padding: 0 12px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	color: #e6e2e5;
+	user-select: none;
+	flex-shrink: 0;
+}
+
+.term-title {
+	font-family: var(--nc-font-mono);
+	font-size: 12.5px;
+	color: #dcd7db;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.term-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.hdr-icon-btn,
+body.login-page .appt-icon-btn,
+body.login-page .help-btn {
+	position: static;
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	border-radius: 6px;
+	border: none;
+	background: transparent;
+	color: #bdb4ba;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	transform: none;
+	transition: background 0.15s ease, color 0.15s ease;
+}
+
+.hdr-icon-btn:hover,
+body.login-page .appt-icon-btn:hover,
+body.login-page .help-btn:hover {
+	background: rgba(255, 255, 255, 0.12);
+	color: #ffffff;
+	transform: none;
+}
+
+.yaru-controls {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-left: 4px;
+	padding-left: 8px;
+	border-left: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.yaru-dot {
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	background: rgba(255, 255, 255, 0.12);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 9px;
+	line-height: 1;
+	color: #dcd7db;
+}
+
+.yaru-dot.close {
+	background: var(--nc-accent);
+	color: #ffffff;
+	font-weight: 700;
+}
+
+.term-body {
+	padding: 16px 18px 18px;
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+}
+
+.term-body-back {
+	overflow: hidden;
+	padding: 14px 16px 16px;
+}
+
+.term-body-back h2 {
+	margin: 0 0 10px;
+	font-size: 15px;
+	color: var(--nc-text);
+}
+
+.term-body-back .help-content {
+	max-height: none;
+	flex: 1;
+	padding: 0 4px 8px 0;
+}
+
+.prompt-banner {
+	font-family: var(--nc-font-mono);
+	font-size: 12.5px;
+	line-height: 1.4;
+	color: var(--nc-text-muted);
+	margin-bottom: 12px;
+	text-align: left;
+}
+
+.prompt-banner .u {
+	color: var(--nc-prompt-user);
+	font-weight: 700;
+}
+
+.prompt-banner .p {
+	color: var(--nc-prompt-path);
+}
+
+/* ====== 表单输入框 ====== */
+body.login-page .login-container form,
+.login-modal-card form {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.term-field {
+	display: flex;
+	align-items: center;
+	height: 42px;
+	padding: 0 12px;
+	border-radius: 8px;
+	border: 1px solid var(--nc-border);
+	background: var(--nc-input-bg);
+	transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+	box-sizing: border-box;
+}
+
+.term-field:focus-within {
+	border-color: var(--nc-accent);
+	background: var(--nc-input-focus-bg);
+	box-shadow: 0 0 0 2px var(--nc-accent-ring);
+}
+
+.term-key {
+	font-family: var(--nc-font-mono);
+	font-size: 12.5px;
+	color: var(--nc-prompt-user);
+	white-space: nowrap;
+	min-width: 44px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-right: 10px;
+	user-select: none;
+}
+
+.term-key span {
+	color: var(--nc-text-faint);
+	margin-left: 4px;
+}
+
+.term-field input {
+	flex: 1;
+	min-width: 0;
+	border: none;
+	background: transparent;
+	color: var(--nc-text);
+	font-family: var(--nc-font-mono);
+	font-size: 14px;
+	outline: none;
+	padding: 0;
+}
+
+.term-field input::placeholder {
+	color: var(--nc-text-faint);
+	font-family: var(--nc-font-ui);
+	font-size: 13px;
+}
+
+.pwd-toggle {
+	width: 28px;
+	height: 28px;
+	border: none;
+	background: transparent;
+	color: var(--nc-text-faint);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	border-radius: 5px;
+	margin-left: 4px;
+	padding: 0;
+}
+
+.pwd-toggle:hover {
+	color: var(--nc-text);
+}
+
+body.login-page .login-btn,
+.login-modal-card .login-btn {
+	margin-top: 4px;
+	width: 100%;
+	height: 43px;
+	padding: 0;
+	border: none;
+	border-radius: 8px;
+	background: var(--nc-accent);
+	color: #ffffff;
+	font-family: var(--nc-font-mono);
+	font-size: 14px;
+	font-weight: 700;
+	letter-spacing: 0.02em;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	box-shadow: none;
+	transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+body.login-page .login-btn:hover,
+body.login-page .login-btn:focus,
+.login-modal-card .login-btn:hover,
+.login-modal-card .login-btn:focus {
+	background: var(--nc-accent-hover);
+	box-shadow: none;
+}
+
+body.login-page .login-btn:active,
+.login-modal-card .login-btn:active {
+	transform: scale(0.99);
+}
+
+/* ====== 快捷入口 ====== */
+.quick-start {
+	width: 100%;
+	max-width: 392px;
+	margin: 16px auto 0;
+	padding: 0;
+}
+
 .qs-divider {
 	display: flex;
 	align-items: center;
 	gap: 10px;
-	color: var(--nc-text-faint, #9aa0a6);
-	font-size: 12px;
-	margin: 4px 0 10px;
+	color: var(--nc-text-faint);
+	font-family: var(--nc-font-mono);
+	font-size: 11.5px;
+	margin: 0 0 10px;
 }
+
 .qs-divider::before,
 .qs-divider::after {
 	content: "";
 	flex: 1;
 	height: 1px;
-	background: var(--nc-border, #e5e5e5);
+	background: var(--nc-border);
 }
+
 .qs-row {
-	display: flex;
+	display: grid;
+	grid-template-columns: 1fr 1fr;
 	gap: 10px;
 }
-.qs-btn {
-	flex: 1;
-	border: none;
-	border-radius: 12px;
-	padding: 12px 8px;
-	font-size: 14px;
-	font-weight: 600;
-	cursor: pointer;
-	transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
-	color: #fff;
-}
-.qs-btn:hover { transform: translateY(-1px); }
-.qs-btn:active { transform: translateY(0); }
-.qs-public {
-	background: linear-gradient(135deg, #30a8f7, #63b4e9);
-	box-shadow: 0 4px 12px rgba(48, 168, 247, 0.25);
-}
-.qs-enc {
-	background: linear-gradient(135deg, #7b5cff, #a68bff);
-	box-shadow: 0 4px 12px rgba(123, 92, 255, 0.28);
-}
-.qs-appt {
-	width: 100%;
-	margin-top: 10px;
-	background: linear-gradient(135deg, #12b886, #38d9a9);
-	box-shadow: 0 4px 12px rgba(18, 184, 134, 0.28);
-}
 
-/* 预约房间小图标(问号左侧) */
-.appt-icon-btn {
-	position: absolute;
-	top: 16px;
-	right: 62px;
-	width: 40px;
-	height: 40px;
-	border: 0;
-	background: none;
-	color: var(--nc-text-muted, #666);
-	border-radius: 50%;
-	cursor: pointer;
-	display: flex;
+.qs-btn {
+	height: 39px;
+	padding: 0 10px;
+	border-radius: 8px;
+	border: 1px solid var(--nc-border);
+	background: var(--nc-term-bg);
+	color: var(--nc-text);
+	font-family: var(--nc-font-mono);
+	font-size: 12.5px;
+	font-weight: 500;
+	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	transition: all 0.3s ease;
-	z-index: 10;
-}
-.appt-icon-btn:hover {
-	background: #12b886;
-	color: #fff;
-	transform: scale(1.1);
+	gap: 6px;
+	cursor: pointer;
+	box-shadow: none;
+	transition: border-color 0.15s ease, transform 0.1s ease;
 }
 
-/* 卡片高度保持原版比例(不覆盖 flip-card 高度) */
+.qs-btn:hover {
+	border-color: var(--nc-accent);
+	transform: translateY(-1px);
+}
 
-@media (max-width: 480px) {
-	.brand-name { font-size: 40px; }
+.qs-btn:active {
+	transform: translateY(0);
+}
+
+.qs-public .flag {
+	color: var(--nc-prompt-user);
+	font-weight: 700;
+}
+
+.qs-enc .flag {
+	color: var(--nc-accent);
+	font-weight: 700;
+}
+
+/* ====== 底部状态栏 ====== */
+body.login-page .powered-by {
+	margin-top: 22px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	font-family: var(--nc-font-mono);
+	font-size: 11.5px;
+	color: var(--nc-text-faint);
+}
+
+.status-line {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	color: var(--nc-text-muted);
+}
+
+.status-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--nc-prompt-user);
+	flex-shrink: 0;
+}
+
+.powered-links {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+body.login-page .powered-by .powered-link {
+	color: var(--nc-text-muted);
+	text-decoration: none;
+}
+
+body.login-page .powered-by .powered-link:hover {
+	color: var(--nc-accent);
+}
+
+/* ====== 桌面端等比放大 ====== */
+@media (min-width: 768px) {
+	.brand-hero { margin-bottom: 26px; }
+	.brand-cmd { font-size: 14px; margin-bottom: 8px; }
+	.brand-name { font-size: 44px; }
+	.brand-name .cursor { width: 12px; height: 34px; vertical-align: -4px; margin-left: 6px; }
+	.brand-tagline { margin-top: 10px; font-size: 14.5px; }
+
+	body.login-page .flip-card,
+	.quick-start { max-width: 440px; }
+	body.login-page .flip-card { height: 364px; }
+
+	.term-header { height: 42px; padding: 0 14px; }
+	.term-title { font-size: 13px; }
+	.term-body { padding: 22px 24px 24px; }
+	.prompt-banner { font-size: 13.5px; margin-bottom: 16px; }
+
+	body.login-page .login-container form { gap: 13px; }
+	.term-field { height: 48px; padding: 0 14px; border-radius: 9px; }
+	.term-key { font-size: 13.5px; min-width: 50px; margin-right: 12px; }
+	.term-field input { font-size: 15px; }
+	.term-field input::placeholder { font-size: 14px; }
+
+	body.login-page .login-btn {
+		margin-top: 6px;
+		height: 48px;
+		font-size: 15px;
+		border-radius: 9px;
+	}
+
+	.quick-start { margin-top: 20px; }
+	.qs-divider { font-size: 12.5px; margin-bottom: 12px; }
+	.qs-btn { height: 44px; font-size: 13.5px; border-radius: 9px; }
+
+	body.login-page .powered-by {
+		margin-top: 26px;
+		font-size: 12.5px;
+		gap: 8px;
+	}
 }

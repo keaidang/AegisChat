@@ -16,7 +16,7 @@ const RATE_BURST = 120;           // 突发容量
 const SECURITY_HEADERS = {
   'Content-Security-Policy':
     "default-src 'self'; " +
-    "script-src 'self' 'wasm-unsafe-eval' 'sha256-U0LV7QgZ74x/xuBwkSr/d7J8QchfcdSC/l07Djz7yoE='; " +
+    "script-src 'self' 'wasm-unsafe-eval' 'sha256-1egGLb8ogcB5rRJmFNF4mhyQvWMDWt/KZzojuSZZl5U='; " +
     "style-src 'self' 'unsafe-inline'; " +
     "img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; " +
     "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",

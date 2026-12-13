@@ -579,29 +579,30 @@ export function loginFormHandler(modal) {
 		// 服务端用 sha256(channel) 做频道 ID,区分大小写;原来这里 toLowerCase() 后比较,
 		// 会把 "Room" 与 "room" 误判为同一房间而拒绝加入 —— 实际是两个不同频道。
 		const exists = roomsData.some(rd => rd.roomName && rd.roomName === roomName);
-		if (roomInput) {
-			roomInput.style.border = '';
-			roomInput.style.background = '';
+		const roomFieldBox = roomInput ? (roomInput.closest('.term-field') || roomInput) : null;
+		if (roomFieldBox) {
+			roomFieldBox.style.borderColor = '';
+			roomFieldBox.style.background = '';
 			if (roomInput._warnTip) {
-				roomInput.parentNode.removeChild(roomInput._warnTip);
+				roomInput._warnTip.remove();
 				roomInput._warnTip = null
 			}
 		}
 		if (exists) {
-			if (roomInput) {
-				roomInput.style.border = '1.5px solid #e74c3c';
-				roomInput.style.background = '#fff6f6';
+			if (roomInput && roomFieldBox) {
+				roomFieldBox.style.borderColor = '#f7768e';
 				warnTip = document.createElement('div');
-				warnTip.style.color = '#e74c3c';
-				warnTip.style.fontSize = '13px';
-				warnTip.style.marginTop = '4px';
+				warnTip.style.color = '#f7768e';
+				warnTip.style.fontSize = '12.5px';
+				warnTip.style.marginTop = '-4px';
+				warnTip.style.textAlign = 'left';
 				warnTip.textContent = t('ui.node_exists', 'Room already exists');
-				roomInput.parentNode.appendChild(warnTip);
+				roomFieldBox.parentNode.insertBefore(warnTip, roomFieldBox.nextSibling);
 				roomInput._warnTip = warnTip;
 				roomInput.focus()
 			}			if (btn) {
 				btn.disabled = false;
-				btn.innerText = t('ui.enter', 'ENTER')
+				btn.innerHTML = `<span>${t('ui.enter', 'ENTER')}</span><span aria-hidden="true">↵</span>`;
 			}
 			return
 		}		if (btn) {
@@ -611,37 +612,53 @@ export function loginFormHandler(modal) {
 		window.joinRoom(userName, roomName, password, modal, function(success) {
 			if (!success && btn) {
 				btn.disabled = false;
-				btn.innerText = 'ENTER'
+				btn.innerHTML = `<span>${t('ui.enter', 'ENTER')}</span><span aria-hidden="true">↵</span>`;
 			}
 		})
 	}
+}
+
+function bindPasswordToggle(container) {
+	if (!container) return;
+	const toggle = container.querySelector('.pwd-toggle');
+	if (!toggle) return;
+	toggle.addEventListener('click', (e) => {
+		e.preventDefault();
+		const field = toggle.closest('.term-field');
+		const input = field ? field.querySelector('input') : null;
+		if (input) input.type = input.type === 'password' ? 'text' : 'password';
+	});
 }
 
 // 生成登录表单HTML
 // Generate login form HTML
 export function generateLoginForm(isModal = false) {
 	const idPrefix = isModal ? '-modal' : '';
-	return `		<div class="input-group">
-			<input id="userName${idPrefix}" type="text" autocomplete="username" required minlength="1" maxlength="32" placeholder="">
-			<label for="userName${idPrefix}" class="floating-label">${t('ui.username', 'Username')}</label>
-		</div>
-		<div class="input-group">
-			<input id="roomName${idPrefix}" type="text" required minlength="1" maxlength="32" placeholder="">
-			<label for="roomName${idPrefix}" class="floating-label">${t('ui.node_name', 'Room Name')}</label>
-		</div>
-		<div class="input-group">
-			<input id="password${idPrefix}" type="password" autocomplete="${isModal ? 'off' : 'current-password'}" minlength="1" maxlength="64" placeholder="">
-			<label for="password${idPrefix}" class="floating-label">${t('ui.node_password', 'Room Password')} <span class="optional">${t('ui.optional', '(optional)')}</span></label>
-		</div>
-		<button type="submit" class="login-btn">${t('ui.enter', 'ENTER')}</button>
+	return `		<label class="term-field">
+			<span class="term-key">user<span>$</span></span>
+			<input id="userName${idPrefix}" type="text" autocomplete="username" required minlength="1" maxlength="32" placeholder="${t('ui.username', 'Username')}">
+		</label>
+		<label class="term-field">
+			<span class="term-key">room<span>$</span></span>
+			<input id="roomName${idPrefix}" type="text" required minlength="1" maxlength="32" placeholder="${t('ui.node_name', 'Room Name')}">
+		</label>
+		<label class="term-field">
+			<span class="term-key">key<span>$</span></span>
+			<input id="password${idPrefix}" type="password" autocomplete="${isModal ? 'off' : 'current-password'}" minlength="1" maxlength="64" placeholder="${t('ui.node_password', 'Room Password')} ${t('ui.optional', '(optional)')}">
+			<button type="button" class="pwd-toggle" aria-label="显示/隐藏密码" tabindex="-1">
+				<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+			</button>
+		</label>
+		<button type="submit" class="login-btn"><span>${t('ui.enter', 'ENTER')}</span><span aria-hidden="true">↵</span></button>
 	`;
 }
 export function openLoginModal() {
 	const modal = document.createElement('div');
 	modal.className = 'login-modal';
-	modal.innerHTML = `<div class="login-modal-bg"></div><div class="login-modal-card"><button class="login-modal-close login-modal-close-abs">&times;</button><h1>${t('ui.enter_node', 'Enter a Room')}</h1><form id="login-form-modal">${generateLoginForm(true)}</form></div>`;
+	modal.innerHTML = `<div class="login-modal-bg"></div><div class="login-modal-card term-window"><div class="term-header"><span class="term-title">aegis@node: ~/join-room</span><div class="term-actions"><button class="login-modal-close hdr-icon-btn" type="button" aria-label="关闭">&times;</button></div></div><div class="term-body"><div class="prompt-banner"><span class="u">guest@aegis</span>:<span class="p">~/join</span>$ ./connect --new</div><form id="login-form-modal">${generateLoginForm(true)}</form></div></div>`;
 	document.body.appendChild(modal);
 	modal.querySelector('.login-modal-close').onclick = () => modal.remove();
+	bindPasswordToggle(modal);
 	preventSpaceInput(modal.querySelector('#userName-modal'));
 	preventSpaceInput(modal.querySelector('#roomName-modal'));
 	// 安全:Phase1-B 密码不再剥符号/空格(原实现严重压低口令熵);仅去控制字符与首尾空白
@@ -761,6 +778,7 @@ export function initLoginForm() {
 		// 只有当登录表单为空时才初始化
 		// Only initialize if login form is empty
 		loginFormContainer.innerHTML = generateLoginForm(false);
+		bindPasswordToggle(loginFormContainer);
 	}
 	
 	// 为登录页面添加class，用于手机适配
@@ -785,6 +803,7 @@ window.addEventListener('regenerateLoginForm', () => {
 	const loginFormContainer = document.getElementById('login-form');
 	if (loginFormContainer) {
 		loginFormContainer.innerHTML = generateLoginForm(false);
+		bindPasswordToggle(loginFormContainer);
 	}
 });
 

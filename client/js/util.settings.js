@@ -158,7 +158,14 @@ function setupSettingsPanel() {
 			<div class="settings-section-title">${t('settings.theme', 'Theme Settings')}</div>
 			<div class="theme-selector" id="theme-selector">
 				${THEMES.map(theme => `
-					<div class="theme-item ${settings.theme === theme.id ? 'active' : ''}" data-theme-id="${theme.id}" style="background: ${theme.background}; background-size: cover; background-position: center;">
+					<div class="theme-item term-swatch ${settings.theme === theme.id ? 'active' : ''}" data-theme-id="${theme.id}" style="background: ${theme.bg};">
+						<div class="swatch-bar" style="background: ${theme.bar};">
+							<span class="swatch-dot" style="background: ${theme.accent};"></span>
+						</div>
+						<div class="swatch-body">
+							<span class="swatch-prompt" style="color: ${theme.prompt};">$</span>
+							<span class="swatch-name">${theme.name}</span>
+						</div>
 					</div>
 				`).join('')}
 			</div>
