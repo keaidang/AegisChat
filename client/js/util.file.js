@@ -1,6 +1,6 @@
 // Import necessary modules
 // 导入必要的模块
-import { deflate, inflate } from 'fflate';
+import { deflateSync, inflateSync } from 'fflate';
 import { showFileUploadModal } from './util.fileUpload.js';
 
 // 分卷大小统一配置
@@ -107,30 +107,24 @@ async function compressFileToVolumes(file, volumeSize = DEFAULT_VOLUME_SIZE) { /
 				// Calculate hash of original file for integrity
 				const originalHash = await calculateHash(arrayBuffer);
 				
-				// Use single compression pass with balanced compression
-				// 使用单次压缩，平衡压缩率和速度
-				deflate(arrayBuffer, { 
+				// Use synchronous deflateSync so no blob: Web Worker is spawned under strict CSP
+				const compressed = deflateSync(arrayBuffer, {
 					level: 6, // 平衡压缩级别
 					mem: 8    // 合理内存使用
-				}, (err, compressed) => {
-					if (err) {
-						reject(err);
-						return;
-					}
-					
-					// Split compressed data into volumes
-					const volumes = [];
-					for (let i = 0; i < compressed.length; i += volumeSize) {
-						const volume = compressed.slice(i, i + volumeSize);
-						volumes.push(arrayBufferToBase64(volume));
-					}
-					
-					resolve({
-						volumes,
-						originalSize: file.size,
-						compressedSize: compressed.length,
-						originalHash
-					});
+				});
+
+				// Split compressed data into volumes
+				const volumes = [];
+				for (let i = 0; i < compressed.length; i += volumeSize) {
+					const volume = compressed.slice(i, i + volumeSize);
+					volumes.push(arrayBufferToBase64(volume));
+				}
+
+				resolve({
+					volumes,
+					originalSize: file.size,
+					compressedSize: compressed.length,
+					originalHash
 				});
 			} catch (hashError) {
 				reject(hashError);
@@ -191,34 +185,27 @@ async function compressFilesToArchive(files, volumeSize = DEFAULT_VOLUME_SIZE) {
 		// Calculate hash of the entire archive
 		const archiveHash = await calculateHash(combinedData);
 		
-		// Compress the archive
-		return new Promise((resolve, reject) => {
-			deflate(combinedData, { 
-				level: 6,
-				mem: 8
-			}, (err, compressed) => {
-				if (err) {
-					reject(err);
-					return;
-				}
-				
-				// Split compressed data into volumes
-				const volumes = [];
-				for (let i = 0; i < compressed.length; i += volumeSize) {
-					const volume = compressed.slice(i, i + volumeSize);
-					volumes.push(arrayBufferToBase64(volume));
-				}
-				
-				resolve({
-					volumes,
-					originalSize: totalLength,
-					compressedSize: compressed.length,
-					archiveHash,
-					fileCount: files.length,
-					fileManifest
-				});
-			});
+		// Compress the archive synchronously (avoids CSP-blocked blob: Web Worker)
+		const compressed = deflateSync(combinedData, {
+			level: 6,
+			mem: 8
 		});
+
+		// Split compressed data into volumes
+		const volumes = [];
+		for (let i = 0; i < compressed.length; i += volumeSize) {
+			const volume = compressed.slice(i, i + volumeSize);
+			volumes.push(arrayBufferToBase64(volume));
+		}
+
+		return {
+			volumes,
+			originalSize: totalLength,
+			compressedSize: compressed.length,
+			archiveHash,
+			fileCount: files.length,
+			fileManifest
+		};
 	} catch (error) {
 		throw new Error(`Archive compression failed: ${error.message}`);
 	}
@@ -252,43 +239,31 @@ async function decompressVolumesToFile(volumes, fileName, originalHash = null) {
 			compressed.set(data, offset);
 			offset += data.length;
 		}
-				// Decompress
-		return new Promise((resolve, reject) => {
-			inflate(compressed, async (err, decompressed) => {
-				// 安全:Phase1-A2/P2-21 回调是 async,内部抛错外层 try/catch 捕不到 → Promise 永不 settle。
-				// 这里统一 try/catch 转 reject,并加解压体积上限(压缩炸弹)。
-				try {
-					if (err) { reject(err); return; }
-					if (decompressed.length > MAX_INFLATE_BYTES) {
-						reject(new Error('解压结果超过上限(疑似压缩炸弹)')); return;
-					}
+		// Decompress synchronously (avoids CSP-blocked blob: Web Worker)
+		const decompressed = inflateSync(compressed);
+		if (decompressed.length > MAX_INFLATE_BYTES) {
+			throw new Error('解压结果超过上限(疑似压缩炸弹)');
+		}
 
-					// Verify hash if provided
-					if (originalHash) {
-						const calculatedHash = await calculateHash(decompressed);
-						if (calculatedHash !== originalHash) {
-							reject(new Error('File integrity check failed: hash mismatch')); return;
-						}
-					}
+		// Verify hash if provided
+		if (originalHash) {
+			const calculatedHash = await calculateHash(decompressed);
+			if (calculatedHash !== originalHash) {
+				throw new Error('File integrity check failed: hash mismatch');
+			}
+		}
 
-					// Create blob and download
-					const blob = new Blob([decompressed]);
-					const url = URL.createObjectURL(blob);
-					const a = document.createElement('a');
-					a.href = url;
-					a.download = sanitizeDownloadName(fileName);
-					document.body.appendChild(a);
-					a.click();
-					document.body.removeChild(a);
-					// 安全:同步 revoke 会让 Firefox/Safari 取消下载;延迟释放
-					setTimeout(() => URL.revokeObjectURL(url), 10000);
-
-					resolve();
-				} catch (e) {
-					reject(e);
-				}
-			});
-		});
+		// Create blob and download
+		const blob = new Blob([decompressed]);
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = sanitizeDownloadName(fileName);
+		document.body.appendChild(a);
+		a.click();
+		document.body.removeChild(a);
+		// 安全:同步 revoke 会让 Firefox/Safari 取消下载;延迟释放
+		setTimeout(() => URL.revokeObjectURL(url), 10000);
 	} catch (error) {
 		console.error('Decompression error:', error);
 		throw error;
@@ -313,76 +288,66 @@ async function decompressArchiveToFiles(volumes, fileManifest, archiveHash = nul
 			offset += data.length;
 		}
 		
-		// Decompress archive
-		return new Promise((resolve, reject) => {
-			inflate(compressed, async (err, decompressed) => {
-				// 安全:Phase1-A2/P2-21 回调内所有异常转 reject(否则 Promise 永久挂起),
-				// 并对攻击者可控的长度字段做越界校验(原实现会抛 RangeError / 读出垃圾数据)。
-				try {
-					if (err) { reject(err); return; }
-					if (decompressed.length > MAX_INFLATE_BYTES) {
-						reject(new Error('解压结果超过上限(疑似压缩炸弹)')); return;
-					}
-					if (!Array.isArray(fileManifest) || fileManifest.length > MAX_ARCHIVE_FILES) {
-						reject(new Error('归档清单条目异常')); return;
-					}
+		// Decompress archive synchronously (avoids CSP-blocked blob: Web Worker)
+		const decompressed = inflateSync(compressed);
+		if (decompressed.length > MAX_INFLATE_BYTES) {
+			throw new Error('解压结果超过上限(疑似压缩炸弹)');
+		}
+		if (!Array.isArray(fileManifest) || fileManifest.length > MAX_ARCHIVE_FILES) {
+			throw new Error('归档清单条目异常');
+		}
 
-					// Verify archive hash if provided
-					if (archiveHash) {
-						const calculatedHash = await calculateHash(decompressed);
-						if (calculatedHash !== archiveHash) {
-							reject(new Error('Archive integrity check failed: hash mismatch')); return;
-						}
-					}
+		// Verify archive hash if provided
+		if (archiveHash) {
+			const calculatedHash = await calculateHash(decompressed);
+			if (calculatedHash !== archiveHash) {
+				throw new Error('Archive integrity check failed: hash mismatch');
+			}
+		}
 
-					// Extract files from archive
-					let dataOffset = 0;
-					const extractedFiles = [];
-					for (const fileInfo of fileManifest) {
-						// Read file metadata: [name_length(4)][name][size(8)][data]
-						if (dataOffset + 4 > decompressed.length) throw new Error('归档结构越界(nameLength)');
-						const nameLength = new DataView(decompressed.buffer, decompressed.byteOffset + dataOffset, 4).getUint32(0, true);
-						dataOffset += 4;
-						if (nameLength > 1024 || dataOffset + nameLength + 8 > decompressed.length) throw new Error('文件名长度非法或越界');
+		// Extract files from archive
+		let dataOffset = 0;
+		const extractedFiles = [];
+		for (const fileInfo of fileManifest) {
+			// Read file metadata: [name_length(4)][name][size(8)][data]
+			if (dataOffset + 4 > decompressed.length) throw new Error('归档结构越界(nameLength)');
+			const nameLength = new DataView(decompressed.buffer, decompressed.byteOffset + dataOffset, 4).getUint32(0, true);
+			dataOffset += 4;
+			if (nameLength > 1024 || dataOffset + nameLength + 8 > decompressed.length) throw new Error('文件名长度非法或越界');
 
-						const nameBytes = decompressed.slice(dataOffset, dataOffset + nameLength);
-						let fileName = new TextDecoder().decode(nameBytes);
-						dataOffset += nameLength;
+			const nameBytes = decompressed.slice(dataOffset, dataOffset + nameLength);
+			let fileName = new TextDecoder().decode(nameBytes);
+			dataOffset += nameLength;
 
-						// Use DataView to read BigUint64 safely
-						const fileSize = Number(new DataView(decompressed.buffer, decompressed.byteOffset + dataOffset, 8).getBigUint64(0, true));
-						dataOffset += 8;
-						if (!Number.isSafeInteger(fileSize) || fileSize < 0 || dataOffset + fileSize > decompressed.length) throw new Error('文件大小非法或越界');
+			// Use DataView to read BigUint64 safely
+			const fileSize = Number(new DataView(decompressed.buffer, decompressed.byteOffset + dataOffset, 8).getBigUint64(0, true));
+			dataOffset += 8;
+			if (!Number.isSafeInteger(fileSize) || fileSize < 0 || dataOffset + fileSize > decompressed.length) throw new Error('文件大小非法或越界');
 
-						const fileData = decompressed.slice(dataOffset, dataOffset + fileSize);
-						dataOffset += fileSize;
+			const fileData = decompressed.slice(dataOffset, dataOffset + fileSize);
+			dataOffset += fileSize;
 
-						// 安全:净化文件名(去路径分隔符与控制字符),避免落盘到意外路径
-						fileName = sanitizeDownloadName(fileName);
+			// 安全:净化文件名(去路径分隔符与控制字符),避免落盘到意外路径
+			fileName = sanitizeDownloadName(fileName);
 
-						// Create and download file
-						const blob = new Blob([fileData]);
-						const url = URL.createObjectURL(blob);
-						const a = document.createElement('a');
-						a.href = url;
-						a.download = fileName;
-						document.body.appendChild(a);
-						a.click();
-						document.body.removeChild(a);
-						setTimeout(() => URL.revokeObjectURL(url), 10000);
+			// Create and download file
+			const blob = new Blob([fileData]);
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = fileName;
+			document.body.appendChild(a);
+			a.click();
+			document.body.removeChild(a);
+			setTimeout(() => URL.revokeObjectURL(url), 10000);
 
-						extractedFiles.push(fileName);
+			extractedFiles.push(fileName);
 
-						// Add small delay between downloads to avoid overwhelming the browser
-						await new Promise(r => setTimeout(r, 100));
-					}
+			// Add small delay between downloads to avoid overwhelming the browser
+			await new Promise(r => setTimeout(r, 100));
+		}
 
-					resolve(extractedFiles);
-				} catch (e) {
-					reject(e);
-				}
-			});
-		});
+		return extractedFiles;
 	} catch (error) {
 		console.error('Archive decompression error:', error);
 		throw error;
