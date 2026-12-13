@@ -64,8 +64,8 @@ body.login-page .login-container {
 	padding: 4px 10px;
 }
 
-/* 快速开始 */
-.quick-start { margin-top: 14px; }
+/* 快速开始(卡片下方,独立区块) */
+.quick-start { width: 100%; max-width: 400px; margin: 16px auto 0; padding: 0 4px; }
 .qs-divider {
 	display: flex;
 	align-items: center;
