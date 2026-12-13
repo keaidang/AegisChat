@@ -68,7 +68,8 @@ async function loadOrCreate() {
 			// 损坏则重建
 		}
 	}
-	idc = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+	// extractable=true:公钥需导出用于握手,私钥需导出以便持久化跨会话复用同一身份
+	idc = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
 	const privExport = await crypto.subtle.exportKey('pkcs8', idc.privateKey);
 	const pubExport = await crypto.subtle.exportKey('raw', idc.publicKey);
 	idPubRaw = new Uint8Array(pubExport);
