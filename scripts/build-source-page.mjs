@@ -171,7 +171,7 @@ if (args.deployed) {
 		const dfiles = []; walk(depDir, depDir, dfiles);
 		for (const d of dfiles) {
 			const buf = fs.readFileSync(d.abs);
-			const url = (config.deployedBaseUrl || '') + '/' + d.rel;
+			const url = (config.deployedBaseUrl || '') + (config.deployedPathPrefix || '/') + d.rel;
 			deployedAssets.push({ url, path: d.rel, sha256: sha256(buf) });
 		}
 		deployedAssets.sort((a, b) => a.path < b.path ? -1 : 1);

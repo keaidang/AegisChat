@@ -4,7 +4,7 @@
   "description": "端到端加密聊天 (AegisChat)",
   "main": "worker/index.js",
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && node scripts/build-source-page.mjs --out dist/source --deployed dist/assets --yes",
     "build:source": "node scripts/build-source-page.mjs",
     "deploy:source": "node scripts/build-source-page.mjs --deployed dist --yes && wrangler pages deploy dist-source --project-name aegischat-source",
     "dev": " wrangler dev",
