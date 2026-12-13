@@ -100,6 +100,7 @@ class AegisChat {
 		// 安全:P2-7 用无原型对象。serverDecrypted.c 由服务器提供,若为 '__proto__'/'constructor',
 		// 普通对象会取到 Object.prototype 并被写入 peerIdPub,随后 for...in 把继承属性枚举成"成员"。
 		this.channel = Object.create(null);
+		this._sessionPeerBindings = Object.create(null);
 		this.setCredentials = this.setCredentials.bind(this);
 		this.connect = this.connect.bind(this);
 		this.destruct = this.destruct.bind(this);
@@ -166,6 +167,7 @@ class AegisChat {
 		// 安全:P2-7 用无原型对象。serverDecrypted.c 由服务器提供,若为 '__proto__'/'constructor',
 		// 普通对象会取到 Object.prototype 并被写入 peerIdPub,随后 for...in 把继承属性枚举成"成员"。
 		this.channel = Object.create(null);
+		this._sessionPeerBindings = Object.create(null);
 		try {
 			this.connection = new WebSocket(this.config.wsAddress);
 			this.connection.onopen = this.onOpen;
@@ -251,6 +253,7 @@ class AegisChat {
 		// 安全:P2-7 用无原型对象。serverDecrypted.c 由服务器提供,若为 '__proto__'/'constructor',
 		// 普通对象会取到 Object.prototype 并被写入 peerIdPub,随后 for...in 把继承属性枚举成"成员"。
 		this.channel = Object.create(null);
+		this._sessionPeerBindings = Object.create(null);
 		return (true)
 	}
 
@@ -1041,8 +1044,8 @@ class AegisChat {
 	}
 
 	// 返回某对端的安全码与验证状态,供 UI 展示(成对:两端算出同一数字)
-	// 安全:同时检查 (1) 已验证公钥记录 aegis_verified 与 (2) 同房间+同用户名的 TOFU 绑定 aegis_peer_bindings,
-	// 当中间人替换对端身份公钥时,aegis_peer_bindings 中记录的旧 idPub 与当前 idPub 不符 → changed=true 立即告警。
+	// 安全:同时检查 (1) 已核验公钥记录 aegis_verified / 持久化绑定 aegis_peer_bindings (仅已核验对端跨会话生效)
+	// 与 (2) 当前会话内内存 TOFU 绑定 _sessionPeerBindings,避免匿名/无痕新窗口重用常见昵称时误报中间人。
 	async getPeerSafety(clientId) {
 		const ch = this.channel[clientId];
 		if (!ch) return null;
@@ -1051,21 +1054,23 @@ class AegisChat {
 		const sn = await pairSafetyNumber(myPub, ch.peerIdPub);
 		const store = this._verifiedStore();
 		const recByPub = Object.prototype.hasOwnProperty.call(store, ch.peerIdPub) ? store[ch.peerIdPub] : null;
-		const bindings = this._bindingStore();
+		const persistedBindings = this._bindingStore();
 		const bindKey = this._peerBindingKey(ch);
-		const recByName = (bindKey && Object.prototype.hasOwnProperty.call(bindings, bindKey)) ? bindings[bindKey] : null;
+		const recPersisted = (bindKey && Object.prototype.hasOwnProperty.call(persistedBindings, bindKey)) ? persistedBindings[bindKey] : null;
+		if (!this._sessionPeerBindings) this._sessionPeerBindings = Object.create(null);
+		const recSession = (bindKey && Object.prototype.hasOwnProperty.call(this._sessionPeerBindings, bindKey)) ? this._sessionPeerBindings[bindKey] : null;
 
-		const peerKeyChanged = !!(recByName && recByName.idPub && recByName.idPub !== ch.peerIdPub);
+		// 跨会话仅对"已人工核验"的绑定触发告警;会话内对所有对端检测密钥替换
+		const effectiveRec = (recPersisted && recPersisted.verified) ? recPersisted : recSession;
+
+		const peerKeyChanged = !!(effectiveRec && effectiveRec.idPub && effectiveRec.idPub !== ch.peerIdPub);
 		const ownKeyChanged = !!(recByPub && recByPub.safety && recByPub.safety !== sn);
 		const changed = peerKeyChanged || ownKeyChanged;
 		const verified = !!(recByPub && recByPub.verified) && !peerKeyChanged;
 
-		// 首次在当前房间见到该用户名时写入 TOFU 绑定,供后续会话检测身份密钥被替换
-		if (bindKey && !recByName) {
-			try {
-				bindings[bindKey] = { idPub: ch.peerIdPub, safety: sn, verified };
-				localStorage.setItem('aegis_peer_bindings', JSON.stringify(bindings));
-			} catch (e) { /* ignore */ }
+		// 首次在当前会话见到该用户名时写入会话内 TOFU 绑定
+		if (bindKey && !recSession) {
+			this._sessionPeerBindings[bindKey] = { idPub: ch.peerIdPub, safety: sn, verified };
 		}
 
 		return {
@@ -1073,7 +1078,7 @@ class AegisChat {
 			safety: sn,
 			verified,
 			changed,
-			firstSeen: !recByPub && !recByName
+			firstSeen: !recByPub && !effectiveRec
 		}
 	}
 
@@ -1092,6 +1097,8 @@ class AegisChat {
 					const bindings = this._bindingStore();
 					bindings[bindKey] = { idPub: ch.peerIdPub, safety: sn, verified: true };
 					localStorage.setItem('aegis_peer_bindings', JSON.stringify(bindings));
+					if (!this._sessionPeerBindings) this._sessionPeerBindings = Object.create(null);
+					this._sessionPeerBindings[bindKey] = { idPub: ch.peerIdPub, safety: sn, verified: true };
 				}
 			} catch (e) { /* ignore */ }
 		})()

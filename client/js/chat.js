@@ -128,7 +128,8 @@ export function addMsg(text, isHistory = false, msgType = 'text', timestamp = nu
 		class: className
 	}, `<span class="bubble-content">${contentHtml}</span><span class="bubble-meta">${time}</span>`);
 	chatArea.appendChild(div);
-	chatArea.scrollTop = chatArea.scrollHeight
+	chatArea.scrollTop = chatArea.scrollHeight;
+	requestAnimationFrame(() => { chatArea.scrollTop = chatArea.scrollHeight; })
 }
 
 // Add a message from another user to the chat area
@@ -213,7 +214,8 @@ export function addOtherMsg(msg, userName = '', avatar = '', isHistory = false, 
 		avatarEl.innerHTML = cleanSvg
 	}
 	chatArea.appendChild(bubbleWrap);
-	chatArea.scrollTop = chatArea.scrollHeight
+	chatArea.scrollTop = chatArea.scrollHeight;
+	requestAnimationFrame(() => { chatArea.scrollTop = chatArea.scrollHeight; })
 }
 
 // Add a system message to the chat area
@@ -234,7 +236,8 @@ export function addSystemMsg(text, isHistory = false, timestamp = null) {
 		class: 'bubble system'
 	}, `<span class="bubble-content">${safeText}</span>`);
 	chatArea.appendChild(div);
-	chatArea.scrollTop = chatArea.scrollHeight
+	chatArea.scrollTop = chatArea.scrollHeight;
+	requestAnimationFrame(() => { chatArea.scrollTop = chatArea.scrollHeight; })
 }
 
 // Update the style of the chat input area
