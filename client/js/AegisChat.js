@@ -42,7 +42,7 @@ import {
 	getIdentityPublicB64,
 	signB64,
 	verifyB64,
-	safetyNumber
+	pairSafetyNumber
 } from './crypto/identity.js';
 window.Buffer = Buffer;
 
@@ -800,12 +800,13 @@ class AegisChat {
 		try { return JSON.parse(localStorage.getItem('aegis_verified') || '{}') } catch (e) { return {} }
 	}
 
-	// 返回某对端的安全码与验证状态,供 UI 展示
+	// 返回某对端的安全码与验证状态,供 UI 展示(成对:两端算出同一数字)
 	async getPeerSafety(clientId) {
 		const ch = this.channel[clientId];
 		if (!ch) return null;
 		if (!ch.peerIdPub) return { idPub: null, verified: false, changed: false, unverified: true };
-		const sn = await safetyNumber(ch.peerIdPub);
+		const myPub = await getIdentityPublicB64();
+		const sn = await pairSafetyNumber(myPub, ch.peerIdPub);
 		const rec = this._verifiedStore()[ch.peerIdPub];
 		return {
 			idPub: ch.peerIdPub,
@@ -821,7 +822,8 @@ class AegisChat {
 		if (!ch || !ch.peerIdPub) return;
 		(async () => {
 			try {
-				const sn = await safetyNumber(ch.peerIdPub);
+				const myPub = await getIdentityPublicB64();
+				const sn = await pairSafetyNumber(myPub, ch.peerIdPub);
 				const store = this._verifiedStore();
 				store[ch.peerIdPub] = { safety: sn, verified: true };
 				localStorage.setItem('aegis_verified', JSON.stringify(store))

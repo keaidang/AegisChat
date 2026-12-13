@@ -125,6 +125,20 @@ export async function safetyNumber(peerPubRawB64) {
 	return groups.join(' ');
 }
 
+// 成对安全码:hash(排序[我的idPub, 对方idPub]) → 两端算出完全相同的数字,可电话/扫码核对。
+// 这才是"安全码"的正确语义(类似 Signal 的 safety number)。
+export async function pairSafetyNumber(myPubB64, peerPubB64) {
+	if (!myPubB64 || !peerPubB64) return '';
+	const pair = [myPubB64, peerPubB64].sort().join('|');
+	const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pair)));
+	const groups = [];
+	for (let i = 0; i < 6; i++) {
+		const v = (digest[i * 2] << 8) | digest[i * 2 + 1];
+		groups.push(String(10000 + (v % 90000)));
+	}
+	return groups.join(' ');
+}
+
 export function myIdentityFingerprint() {
 	if (!idPubRaw) return Promise.resolve('');
 	return exportIdentity().then((d) => bufToB64(d).slice(0, 16));

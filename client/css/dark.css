@@ -283,16 +283,32 @@ body,
 	color: var(--nc-text, inherit);
 }
 
-/* ---- 私聊气泡（phone.css 中的紫色系在暗色下压暗） ---- */
+/* ---- 私聊气泡（phone.css 用 .bubble.me/.other.private-message 3类+!important,这里同等优先级覆盖） ---- */
 @media (prefers-color-scheme: dark) {
-	:root:not([data-color-scheme="light"]) .bubble.private-message {
+	:root:not([data-color-scheme="light"]) .bubble.me.private-message,
+	:root:not([data-color-scheme="light"]) .bubble.other.private-message {
 		background-color: #3a2d5c !important;
-		color: var(--nc-text) !important;
+		color: #ece6f7 !important;
+	}
+	:root:not([data-color-scheme="light"]) .bubble.me.private-message .bubble-content,
+	:root:not([data-color-scheme="light"]) .bubble.other.private-message .bubble-content {
+		color: #f2ecfb !important;
+	}
+	:root:not([data-color-scheme="light"]) .bubble.other.private-message .bubble-other-name {
+		color: #cabfe6 !important;
 	}
 }
-:root[data-color-scheme="dark"] .bubble.private-message {
+:root[data-color-scheme="dark"] .bubble.me.private-message,
+:root[data-color-scheme="dark"] .bubble.other.private-message {
 	background-color: #3a2d5c !important;
-	color: var(--nc-text) !important;
+	color: #ece6f7 !important;
+}
+:root[data-color-scheme="dark"] .bubble.me.private-message .bubble-content,
+:root[data-color-scheme="dark"] .bubble.other.private-message .bubble-content {
+	color: #f2ecfb !important;
+}
+:root[data-color-scheme="dark"] .bubble.other.private-message .bubble-other-name {
+	color: #cabfe6 !important;
 }
 
 /* ---- 补:右侧成员栏 / 标签页 / 成员名(此前未主题化,暗色下呈白块) ---- */
