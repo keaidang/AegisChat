@@ -18,6 +18,24 @@
 .quantum-ctrl:hover {
 	background: var(--nc-surface-hover, #f5f5f5);
 }
+/* 白天/暗夜切换按钮(图标) */
+.theme-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	border: 1px solid var(--nc-border, #e2e5e9);
+	background: var(--nc-surface-2, #fff);
+	border-radius: 50%;
+	font-size: 16px;
+	line-height: 1;
+	cursor: pointer;
+	margin-right: 6px;
+}
+.theme-toggle:hover {
+	background: var(--nc-surface-hover, #f5f5f5);
+}
 .quantum-dot {
 	width: 8px;
 	height: 8px;

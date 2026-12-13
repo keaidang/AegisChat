@@ -110,3 +110,63 @@ export function getThemeById(themeId) {
 export function getAllThemes() {
 	return THEMES;
 }
+
+// ============================================================================
+// 白天 / 暗夜 配色方案(独立于壁纸主题)
+// 通过 <html data-color-scheme="light|dark"> 控制;不设属性=跟随系统(prefers-color-scheme)。
+// ============================================================================
+const COLOR_SCHEME_KEY = 'aegis_color_scheme';
+
+export function getColorScheme() {
+	try {
+		return localStorage.getItem(COLOR_SCHEME_KEY) || 'auto';
+	} catch (e) {
+		return 'auto';
+	}
+}
+
+// 当前"实际生效"的配色(light/dark),auto 时按系统判定
+export function effectiveColorScheme() {
+	const s = getColorScheme();
+	if (s === 'light' || s === 'dark') return s;
+	try {
+		return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+	} catch (e) {
+		return 'light';
+	}
+}
+
+export function applyColorScheme(scheme) {
+	const root = document.documentElement;
+	if (scheme === 'auto') {
+		root.removeAttribute('data-color-scheme');
+	} else {
+		root.setAttribute('data-color-scheme', scheme);
+	}
+	try {
+		localStorage.setItem(COLOR_SCHEME_KEY, scheme);
+	} catch (e) {
+		/* ignore */
+	}
+	return scheme;
+}
+
+// 在 light <-> dark 间切换(基于当前生效值),返回新值
+export function toggleColorScheme() {
+	const next = (effectiveColorScheme() === 'dark') ? 'light' : 'dark';
+	applyColorScheme(next);
+	try {
+		window.dispatchEvent(new CustomEvent('colorSchemeChange', { detail: { scheme: next } }));
+	} catch (e) {
+		/* ignore */
+	}
+	return next;
+}
+
+// 页面加载时应用已保存的配色
+export function initColorScheme() {
+	const s = getColorScheme();
+	if (s === 'light' || s === 'dark') {
+		document.documentElement.setAttribute('data-color-scheme', s);
+	}
+}

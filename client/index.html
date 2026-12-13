@@ -1,6 +1,15 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>	<meta charset="UTF-8">
+	<script>
+		/* 首屏防闪烁:在样式生效前应用已保存的 白天/暗夜 配色 */
+		(function () {
+			try {
+				var s = localStorage.getItem('aegis_color_scheme');
+				if (s === 'light' || s === 'dark') document.documentElement.setAttribute('data-color-scheme', s);
+			} catch (e) { }
+		})();
+	</script>
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<meta name="color-scheme" content="light dark">
 	<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
