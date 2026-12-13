@@ -48,6 +48,9 @@ export const generateClientId = () => {
   }
 };
 
+// 安全:v2h 服务器↔客户端通道改用 AES-256-GCM(带 128-bit 认证标签)。
+// 原实现是 AES-256-CBC + 零填充且无 MAC:控制面(成员列表/路由/房间标识)可被翻转比特而不被发现,
+// 且解密失败静默返回 {} —— 篡改与丢包无法区分。格式:b64(iv) | b64(ct||tag)。
 export const encryptMessage = (message, key) => {
 
   let encrypted = '';
@@ -55,17 +58,13 @@ export const encryptMessage = (message, key) => {
   try {
 
     const messageBuffer = Buffer.from(JSON.stringify(message), 'utf8');
-    
-    // Match server.js padding logic exactly
-    const paddedBuffer = (messageBuffer.length % 16) !== 0 ?
-      Buffer.concat([messageBuffer, Buffer.alloc(16 - (messageBuffer.length % 16))]) :
-      messageBuffer;
 
-    const iv = crypto.randomBytes(16);
-    const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
-    cipher.setAutoPadding(false);
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const ct = Buffer.concat([cipher.update(messageBuffer), cipher.final()]);
+    const tag = cipher.getAuthTag();
 
-    encrypted = iv.toString('base64') + '|' + cipher.update(paddedBuffer, '', 'base64') + cipher.final('base64');
+    encrypted = iv.toString('base64') + '|' + Buffer.concat([ct, tag]).toString('base64');
 
   } catch (error) {
     logEvent('encryptMessage', error, 'error');
@@ -81,17 +80,19 @@ export const decryptMessage = (message, key) => {
 
   try {
 
-    const parts = message.split('|');
-    const decipher = crypto.createDecipheriv(
-      'aes-256-cbc',
-      key,
-      Buffer.from(parts[0], 'base64')
-    );
+    const parts = String(message).split('|');
+    if (parts.length !== 2) return ({});
+    const iv = Buffer.from(parts[0], 'base64');
+    const blob = Buffer.from(parts[1], 'base64');
+    if (blob.length < 16) return ({});
+    const ct = blob.subarray(0, blob.length - 16);
+    const tag = blob.subarray(blob.length - 16);
 
-    decipher.setAutoPadding(false);
-
-    const decryptedText = decipher.update(parts[1], 'base64', 'utf8') + decipher.final('utf8');
-    decrypted = JSON.parse(decryptedText.replace(/\0+$/, ''));
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    // 标签不符会抛错(认证失败),不再静默掩盖篡改
+    const plain = Buffer.concat([decipher.update(ct), decipher.final()]);
+    decrypted = JSON.parse(plain.toString('utf8'));
 
   } catch (error) {
     logEvent('decryptMessage', error, 'error');

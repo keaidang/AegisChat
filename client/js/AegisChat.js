@@ -33,10 +33,15 @@ import {
 	hkdf,
 	concat
 } from './crypto/hkdf.js';
-// H2:客户端之间的消息改用认证加密 ChaCha20-Poly1305(@noble/ciphers,已审计),防篡改
+// H2:客户端之间的消息改用认证加密。v2f 升级为 XChaCha20-Poly1305(24 字节随机 nonce),
+// 消除长生命周期 pairwise 密钥下 12 字节随机 nonce 的生日碰撞风险(@noble 文档明确警告)。
 import {
-	chacha20poly1305
+	xchacha20poly1305
 } from '@noble/ciphers/chacha.js';
+// v2h:服务器↔客户端通道改用 AES-GCM(替换原来无 MAC 的 AES-256-CBC + 零填充)
+import {
+	gcm
+} from '@noble/ciphers/aes.js';
 // H1:长期身份密钥 + 握手签名/验签 + 带外安全码
 import {
 	getIdentityPublicB64,
@@ -389,12 +394,14 @@ class AegisChat {
 				this.channel[serverDecrypted.c].xssHex = _xssHex;
 				this.channel[serverDecrypted.c].peerXpk = pkg.xpub;
 				this.channel[serverDecrypted.c].shared = Buffer.from(this.xorHex(_xssHex, this.credentials.password), 'hex');
+				// 安全:v2e 新会话密钥 → 重置接收序号(旧 epoch 的重放消息在新密钥下本就解不开)
+				this.channel[serverDecrypted.c].lastInSeq = 0;
 				this.sendMessage(this.encryptServerMessage({
 					a: 'c',
 					p: this.encryptClientMessage({
 						a: 'u',
 						p: this.credentials.username
-					}, this.channel[serverDecrypted.c].shared),
+					}, this.channel[serverDecrypted.c].shared, serverDecrypted.c, this.channel[serverDecrypted.c]),
 					c: serverDecrypted.c
 				}, this.serverShared))
 				// 若本机已开启后量子且模块就绪,则在该会话建立后发起 PQ 协商
@@ -407,7 +414,7 @@ class AegisChat {
 			return
 		}
 		if (serverDecrypted.a === 'c' && this.channel[serverDecrypted.c] && this.channel[serverDecrypted.c].shared) {
-			const clientDecrypted = this.decryptClientMessage(serverDecrypted.p, this.channel[serverDecrypted.c].shared);
+			const clientDecrypted = this.decryptClientMessage(serverDecrypted.p, this.channel[serverDecrypted.c].shared, serverDecrypted.c, this.channel[serverDecrypted.c]);
 			// 安全:P0-1 只记动作/类型,绝不 dump 端到端明文
 			this.logEvent('onMessage-client', clientDecrypted && clientDecrypted.a ? ('a=' + clientDecrypted.a + (clientDecrypted.t ? (' t=' + clientDecrypted.t) : '')) : 'n/a');
 			if (!this.isObject(clientDecrypted) || !this.isString(clientDecrypted.a)) {
@@ -595,7 +602,9 @@ class AegisChat {
 						const locked = this.quantum.pqOnly && !this.peerIsPq(clientId);
 						payloads[clientId] = this.encryptClientMessage(
 							locked ? { a: 'm', t: 'pq_locked', d: {} } : { a: 'm', t: type, d: data },
-							this.channel[clientId].shared
+							this.channel[clientId].shared,
+							clientId,
+							this.channel[clientId]
 						);
 						if (payloads[clientId].length === 0) {
 							return (false)
@@ -628,7 +637,7 @@ class AegisChat {
 		const payload = locked ? { a: 'm', t: 'pq_locked', d: {} } : obj;
 		const relay = this.encryptServerMessage({
 			a: 'c',
-			p: this.encryptClientMessage(payload, ch.shared),
+			p: this.encryptClientMessage(payload, ch.shared, clientId, ch),
 			c: clientId
 		}, this.serverShared);
 		if (!this.isOpen() || relay.length === 0) return false;
@@ -636,16 +645,16 @@ class AegisChat {
 		return true;
 	}
 	// 加密发送给服务器的消息
+	// 安全:v2h 改用 AES-256-GCM(带认证标签)。原来是 AES-256-CBC + 零填充且无 MAC,
+	// 控制面(成员列表/路由/房间标识)可被翻转比特而不被发现,失败还静默返回 {}。
 	encryptServerMessage(message, key) {
 		let encrypted = '';
 		try {
-			message = Buffer.from(JSON.stringify(message), 'utf8');
-			if ((message.length % 16) !== 0) {
-				message = Buffer.from([...message, ...Buffer.alloc(16 - (message.length % 16))])
-			}
-			const iv = Buffer.from(crypto.getRandomValues(new Uint8Array(16)));
-			const cipher = new ModeOfOperation.cbc(key, iv);
-			encrypted = iv.toString('base64') + '|' + Buffer.from(cipher.encrypt(message)).toString('base64')
+			const plain = new TextEncoder().encode(JSON.stringify(message));
+			const keyBytes = (key instanceof Uint8Array) ? key : new Uint8Array(key);
+			const iv = crypto.getRandomValues(new Uint8Array(12));
+			const ct = gcm(keyBytes, iv).encrypt(plain);
+			encrypted = Buffer.from(iv).toString('base64') + '|' + Buffer.from(ct).toString('base64')
 		} catch (error) {
 			this.logEvent('encryptServerMessage', error, 'error')
 		}
@@ -654,45 +663,74 @@ class AegisChat {
 
 	// Decrypt a message from the server
 	// 解密来自服务器的消息
+	// 安全:v2h GCM 标签校验失败会抛错(与"丢包"可区分),不再静默返回空对象掩盖篡改
 	decryptServerMessage(message, key) {
 		let decrypted = {};
 		try {
-			const parts = message.split('|');
-			const decipher = new ModeOfOperation.cbc(key, Buffer.from(parts[0], 'base64'));
-			decrypted = JSON.parse(Buffer.from(decipher.decrypt(Buffer.from(parts[1], 'base64'))).toString('utf8').replace(/\0+$/, ''))
+			const parts = String(message).split('|');
+			if (parts.length !== 2) return {};
+			const keyBytes = (key instanceof Uint8Array) ? key : new Uint8Array(key);
+			const iv = new Uint8Array(Buffer.from(parts[0], 'base64'));
+			const ct = new Uint8Array(Buffer.from(parts[1], 'base64'));
+			const plain = gcm(keyBytes, iv).decrypt(ct);
+			decrypted = JSON.parse(new TextDecoder().decode(plain))
 		} catch (error) {
 			this.logEvent('decryptServerMessage', error, 'error')
 		}
 		return (decrypted)
 	}
 
-	// Encrypt a message for a client (ChaCha20-Poly1305 AEAD; tamper-evident)
-	// 加密发送给客户端的消息(认证加密,任何篡改都会解密失败)
-	encryptClientMessage(message, key) {
+	// 安全:v2f AAD 绑定「房间 + 对端 + 消息类型」,防止跨上下文/跨用途的密文混淆
+	_aadFor(clientId, type) {
+		return new TextEncoder().encode(
+			'aegis-v2|' + (this.credentials ? this.credentials.channel : '') + '|' + (clientId || '') + '|' + (type || '')
+		)
+	}
+
+	// Encrypt a message for a client (XChaCha20-Poly1305 AEAD + AAD + replay seq)
+	// 格式: b64(nonce) | type(明文,受 AAD 保护) | b64(ct)
+	encryptClientMessage(message, key, clientId, ch) {
 		let encrypted = '';
 		try {
-			const plain = new TextEncoder().encode(JSON.stringify(message));
+			const type = String((message && (message.t || message.a)) || '').slice(0, 32);
+			if (!/^[A-Za-z0-9_]{1,32}$/.test(type)) return '';
+			// 安全:v2e 重放保护 —— 注入单调序号 + 时间戳
+			let body = message;
+			if (ch) {
+				ch.sendSeq = (ch.sendSeq || 0) + 1;
+				body = Object.assign({}, message, { n: ch.sendSeq, ts: Date.now() });
+			}
+			const plain = new TextEncoder().encode(JSON.stringify(body));
 			const keyBytes = (key instanceof Uint8Array) ? key : new Uint8Array(key);
-			const nonce = crypto.getRandomValues(new Uint8Array(12));
-			const ct = chacha20poly1305(keyBytes, nonce).encrypt(plain);
-			encrypted = Buffer.from(nonce).toString('base64') + '|' + Buffer.from(ct).toString('base64')
+			const nonce = crypto.getRandomValues(new Uint8Array(24));
+			const ct = xchacha20poly1305(keyBytes, nonce, this._aadFor(clientId, type)).encrypt(plain);
+			encrypted = Buffer.from(nonce).toString('base64') + '|' + type + '|' + Buffer.from(ct).toString('base64')
 		} catch (error) {
 			this.logEvent('encryptClientMessage', error, 'error')
 		}
 		return (encrypted)
 	}
 
-	// Decrypt a message from a client (verifies Poly1305 tag)
-	// 解密来自客户端的消息(校验认证标签,失败返回空对象)
-	decryptClientMessage(message, key) {
+	// Decrypt a message from a client (verifies Poly1305 tag + AAD + replay window)
+	decryptClientMessage(message, key, clientId, ch) {
 		let decrypted = {};
 		try {
-			const parts = message.split('|');
+			const parts = String(message).split('|');
+			if (parts.length !== 3) return {};
+			const type = parts[1];
+			if (!/^[A-Za-z0-9_]{1,32}$/.test(type)) return {};
 			const keyBytes = (key instanceof Uint8Array) ? key : new Uint8Array(key);
 			const nonce = new Uint8Array(Buffer.from(parts[0], 'base64'));
-			const ct = new Uint8Array(Buffer.from(parts[1], 'base64'));
-			const plain = chacha20poly1305(keyBytes, nonce).decrypt(ct);
-			decrypted = JSON.parse(new TextDecoder().decode(plain))
+			const ct = new Uint8Array(Buffer.from(parts[2], 'base64'));
+			const plain = xchacha20poly1305(keyBytes, nonce, this._aadFor(clientId, type)).decrypt(ct);
+			const obj = JSON.parse(new TextDecoder().decode(plain));
+			// 安全:v2e 重放保护 —— 序号必须严格递增,且时间戳在 ±5 分钟窗口内
+			if (ch && obj && typeof obj.n === 'number') {
+				if (obj.n <= (ch.lastInSeq || 0)) return {};
+				if (typeof obj.ts === 'number' && Math.abs(Date.now() - obj.ts) > 5 * 60 * 1000) return {};
+				ch.lastInSeq = obj.n;
+			}
+			decrypted = obj
 		} catch (error) {
 			this.logEvent('decryptClientMessage', error, 'error')
 		}
@@ -1083,7 +1121,7 @@ class AegisChat {
 		if (!ch || !ch.shared) return;
 		this.sendMessage(this.encryptServerMessage({
 			a: 'c',
-			p: this.encryptClientMessage(obj, ch.shared),
+			p: this.encryptClientMessage(obj, ch.shared, clientId, ch),
 			c: clientId
 		}, this.serverShared))
 	}
