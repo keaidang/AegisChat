@@ -139,12 +139,24 @@ export function joinRoom(userName, roomName, password, modal = null, onResult) {
 		onClientMessage: (msg) => handleClientMessage(idx, msg),
 		onQuantumChange: (st) => handleQuantumChange(idx, st),
 		onPeerPqRequest: (clientId) => handlePeerPqRequest(idx, clientId),
-		onIdentityWarning: (clientId, kind) => handleIdentityWarning(idx, clientId, kind)
+		onIdentityWarning: (clientId, kind) => handleIdentityWarning(idx, clientId, kind),
+		onServerKeyChanged: () => {
+			window.addSystemMsg && window.addSystemMsg('⚠️ 中继服务器的签名公钥发生变更。若你未预期此变更，可能存在中间人，请通过可信渠道核实。');
+		}
 	};
 	const chatInst = new window.AegisChat(window.config, callbacks);
-	chatInst.setCredentials(userName, roomName, password);
-	chatInst.connect();
 	roomsData[idx].chat = chatInst
+	// 安全:v2g setCredentials 现在是异步(慢 KDF),必须等其完成再 connect,
+	// 否则 connect() 因 credentials 未就绪直接返回 false。
+	chatInst.setCredentials(userName, roomName, password).then((ok) => {
+		if (!ok) {
+			window.addSystemMsg && window.addSystemMsg('⚠️ 房间密钥派生失败，无法进入房间。');
+			return;
+		}
+		chatInst.connect();
+	}).catch((e) => {
+		window.addSystemMsg && window.addSystemMsg('⚠️ 房间密钥派生失败：' + (e && e.message));
+	});
 }
 
 // Handle the client list update
@@ -412,6 +424,8 @@ export function handleIdentityWarning(idx, clientId, kind) {
 		msg = t('identity.warning_legacy', '⚠️ {name} 的握手包缺少身份签名,无法验证其身份,请谨慎。').replace('{name}', name);
 	} else if (kind === 'downgrade_blocked') {
 		msg = t('quantum.downgrade_blocked', '🛡 已拦截来自 {name} 的降级请求:你仍开启着后量子加密,会话保持后量子强度。若要回退经典,请在本端手动关闭。').replace('{name}', name);
+	} else if (kind === 'safety_changed') {
+		msg = t('identity.warning_safety_changed', '⚠️ {name} 的身份安全码与此前记录不一致!其身份密钥可能被替换(疑似中间人),请通过可信渠道核对安全码。').replace('{name}', name);
 	} else {
 		msg = t('identity.warning', '⚠️ 无法验证 {name} 的身份签名,连接可能被中间人劫持,已拒绝建立会话。').replace('{name}', name);
 	}

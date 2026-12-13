@@ -73,6 +73,7 @@ class AegisChat {
 			onQuantumChange: callbacks.onQuantumChange || null,
 			onPeerPqRequest: callbacks.onPeerPqRequest || null,
 			onIdentityWarning: callbacks.onIdentityWarning || null,
+			onServerKeyChanged: callbacks.onServerKeyChanged || null,
 		};
 		// ---- 后量子模式状态(默认全关 → 与现有经典行为逐字节一致,零回归) ----
 		this.quantum = {
@@ -125,13 +126,24 @@ class AegisChat {
 
 	// Set user credentials (username, channel, password)
 	// 设置用户凭证（用户名、频道、密码）
-	setCredentials(username, channel, password) {
+	// 安全:v2g 房间口令改用慢 KDF(PBKDF2-HMAC-SHA256,300k 迭代,房间名哈希作盐)。
+	// 原实现是单次无盐 SHA-256:能算出 xss 的主动中继可对弱口令做廉价离线爆破。
+	// 300k 迭代在浏览器约 +0.1~0.2s,仅进房时执行一次。
+	async setCredentials(username, channel, password) {
 		this.logEvent('setCredentials');
 		try {
+			const channelHash = sha256(channel);
+			const salt = new TextEncoder().encode('aegis-room-v2|' + channelHash);
+			const baseKey = await crypto.subtle.importKey(
+				'raw', new TextEncoder().encode(String(password || '')), 'PBKDF2', false, ['deriveBits']
+			);
+			const bits = await crypto.subtle.deriveBits(
+				{ name: 'PBKDF2', salt: salt, iterations: 300000, hash: 'SHA-256' }, baseKey, 256
+			);
 			this.credentials = {
 				username: username,
-				channel: sha256(channel),
-				password: sha256(password)
+				channel: channelHash,
+				password: Buffer.from(new Uint8Array(bits)).toString('hex')
 			}
 		} catch (error) {
 			this.logEvent('setCredentials', error, 'error');
@@ -408,6 +420,8 @@ class AegisChat {
 				if (this.quantum.requested && this.kemImpl) {
 					this.beginPq(serverDecrypted.c)
 				}
+				// 安全:v2i 会话建立后自动比对安全码,身份被替换时立即告警
+				this._autoCheckSafety(serverDecrypted.c);
 			} catch (error) {
 				this.logEvent('onMessage-client', error, 'error')
 			}
@@ -770,10 +784,29 @@ class AegisChat {
 	// 处理服务器公钥
 	async handleServerKey(serverKey) {
 		this.logEvent('handleServerKey', 'Received server key');
-		localStorage.removeItem(this.SERVER_KEY_STORAGE);
-		localStorage.setItem(this.SERVER_KEY_STORAGE, serverKey);
+		// 安全:v2i 服务器公钥变更检测。原先无条件覆盖且从不比对 → 中继可静默换掉签名密钥。
+		// 说明:服务器 RSA 只签"服务器通道"(控制面),不参与端到端内容加密,故此项为纵深防御。
+		let prev = null;
+		try { prev = localStorage.getItem(this.SERVER_KEY_STORAGE) } catch (e) { /* ignore */ }
+		if (prev && prev !== serverKey && this.callbacks.onServerKeyChanged) {
+			try { this.callbacks.onServerKeyChanged(prev, serverKey) } catch (e) { /* ignore */ }
+		}
+		try { localStorage.setItem(this.SERVER_KEY_STORAGE, serverKey) } catch (e) { /* ignore */ }
 		this.config.rsaPublic = serverKey;
 		return true
+	}
+
+	// 安全:v2i 身份变更自动检测。原先 getPeerSafety 只在用户手动打开安全码弹窗时才调用,
+	// 对端身份密钥被替换(真实中间人)时不会自动告警。
+	_autoCheckSafety(clientId) {
+		(async () => {
+			try {
+				const s = await this.getPeerSafety(clientId);
+				if (s && s.changed && this.callbacks.onIdentityWarning) {
+					this.callbacks.onIdentityWarning(clientId, 'safety_changed');
+				}
+			} catch (e) { /* ignore */ }
+		})()
 	}
 
 	// ===== 后量子模式 API =====
