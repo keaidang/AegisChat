@@ -175,6 +175,25 @@
 .appt-qr { width: 240px; height: 240px; border-radius: 12px; background: #fff; padding: 8px; border: 1px solid var(--nc-border, #e2e5e9); }
 .appt-time-label { font-size: 14px; font-weight: 600; color: var(--nc-text, #1f2328); margin: 10px 0 6px; }
 .appt-link { font-size: 11px; color: var(--nc-text-muted, #57606a); word-break: break-all; margin-bottom: 6px; }
+
+/* 打印专用区:屏幕隐藏,打印时独占 */
+.appt-print { display: none; }
+@media print {
+	body.printing-appt * { visibility: hidden !important; }
+	body.printing-appt .appt-print { display: block !important; visibility: visible !important; position: absolute; left: 0; top: 0; width: 100%; text-align: center; color: #000; }
+	body.printing-appt .appt-print * { visibility: visible !important; color: #000; }
+	body.printing-appt .appt-print img { width: 260px; height: 260px; margin: 12px auto; }
+	body.printing-appt .appt-print-link { font-size: 11px; word-break: break-all; color: #444; }
+	body.printing-appt .appt-print-tip { font-size: 12px; color: #666; }
+}
+
+/* 移动端弹窗居中(避免固定宽度溢出) */
+@media (max-width: 480px) {
+	.login-modal-card { width: 92vw !important; max-width: 92vw; padding: 24px 16px; }
+	.q-modal-head { font-size: 20px; }
+	.q-modal-actions { flex-wrap: wrap; }
+	.q-btn { flex: 1 1 auto; justify-content: center; }
+}
 .q-modal-actions {
 	display: flex;
 	gap: 10px;

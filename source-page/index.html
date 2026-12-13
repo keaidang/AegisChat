@@ -74,7 +74,19 @@
 	@media (max-width: 720px) {
 		main { flex-direction: column; height: auto; }
 		.sidebar { width: 100%; max-height: 40vh; border-right: none; border-bottom: 1px solid var(--border); }
-		.content { height: 60vh; }
+		.content { height: auto; }
+		header { padding: 10px 12px; }
+		header h1 { font-size: 16px; }
+		.toolbar { gap: 6px; }
+		.btn { padding: 6px 9px; font-size: 12px; }
+		.filebar { gap: 6px; padding: 6px 10px; }
+		.filebar .sha { width: 100%; order: 5; }
+		.code .lc { font-size: 12px; }
+		.kv { grid-template-columns: 1fr; gap: 2px 0; }
+		.kv .k { margin-top: 6px; }
+		.proof { overflow-x: auto; }
+		.proof table { display: block; overflow-x: auto; white-space: nowrap; }
+		.md { padding: 14px; }
 	}
 </style>
 </head>

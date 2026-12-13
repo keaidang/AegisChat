@@ -208,21 +208,18 @@ function downloadAppointment(dataUrl, link, time) {
 }
 
 function printAppointment(overlay) {
-	const img = overlay.querySelector('#appt-qr');
-	const link = overlay.querySelector('#appt-link').textContent;
-	const time = overlay.querySelector('#appt-timelabel').textContent;
-	const w = window.open('', '_blank', 'width=440,height=600');
-	if (!w) return;
-	const d = w.document;
-	d.title = 'AegisChat 预约';
-	const wrap = d.createElement('div'); wrap.setAttribute('style', 'font-family:system-ui;text-align:center;padding:28px;color:#111');
-	const h = d.createElement('h2'); h.textContent = '📅 AegisChat 预约房间'; wrap.appendChild(h);
-	const tEl = d.createElement('p'); tEl.setAttribute('style', 'font-size:15px'); tEl.textContent = time; wrap.appendChild(tEl);
-	const im = d.createElement('img'); im.src = img.src; im.setAttribute('style', 'width:250px;height:250px;margin:8px auto;'); wrap.appendChild(im);
-	const l = d.createElement('p'); l.setAttribute('style', 'font-size:11px;word-break:break-all;color:#555'); l.textContent = link; wrap.appendChild(l);
-	const tip = d.createElement('p'); tip.setAttribute('style', 'font-size:12px;color:#777'); tip.textContent = '扫码或打开链接进入房间(端到端加密)'; wrap.appendChild(tip);
-	d.body.appendChild(wrap);
-	w.onload = () => { try { w.focus(); w.print(); } catch (e) {} };
+	// 同页打印:通过 @media print 只显示 #appt-print,避免 window.open 被弹窗拦截(移动端尤其)
+	try {
+		document.body.classList.add('printing-appt');
+		var restore = function () { document.body.classList.remove('printing-appt'); };
+		window.addEventListener('afterprint', restore, { once: true });
+		// 移动端部分浏览器 afterprint 不触发,兜底定时移除
+		setTimeout(restore, 3000);
+		window.print();
+	} catch (e) {
+		console.error('[appt] print failed', e);
+		document.body.classList.remove('printing-appt');
+	}
 }
 
 export function openAppointmentModal() {
@@ -245,6 +242,13 @@ export function openAppointmentModal() {
 				<button class="q-print q-btn q-btn-primary">打印</button>
 			</div>
 		</div>
+		<div class="appt-print" id="appt-print">
+			<h2>📅 AegisChat 预约房间</h2>
+			<p id="appt-print-time"></p>
+			<img id="appt-print-qr" alt="预约二维码">
+			<p class="appt-print-link" id="appt-print-link"></p>
+			<p class="appt-print-tip">扫码或打开链接进入房间(端到端加密)</p>
+		</div>
 	`);
 	overlay.querySelector('.q-cancel').onclick = close;
 	overlay.querySelector('.q-gen').onclick = async () => {
@@ -260,6 +264,10 @@ export function openAppointmentModal() {
 			overlay.querySelector('#appt-qr').src = dataUrl;
 			overlay.querySelector('#appt-link').textContent = link;
 			overlay.querySelector('#appt-timelabel').textContent = '预约时间: ' + (timeVal ? timeVal.replace('T', ' ') : '未设置');
+			// 打印专用区(同页打印,避免 window.open 被拦截)
+			overlay.querySelector('#appt-print-qr').src = dataUrl;
+			overlay.querySelector('#appt-print-time').textContent = '预约时间: ' + (timeVal ? timeVal.replace('T', ' ') : '未设置');
+			overlay.querySelector('#appt-print-link').textContent = link;
 			overlay.querySelector('#appt-result').style.display = '';
 			overlay.querySelector('.q-copy').onclick = () => copyToClipboard(link, t('action.share_copied', 'Link copied'), t('action.copy_url_failed', 'Copy failed, url:'));
 			overlay.querySelector('.q-save').onclick = () => downloadAppointment(dataUrl, link, timeVal);
