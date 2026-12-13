@@ -6,6 +6,7 @@
     "server/**",
     "scripts/**",
     "source-page/**",
+    "docs/**",
     "package.json",
     "package-lock.json",
     "vite.config.js",

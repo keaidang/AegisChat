@@ -128,11 +128,14 @@ node server.js
 
 ## 📁 目录结构
 
+> 完整技术原理、加解密与后量子握手时序图、安全边界以及相比上游 NodeCrypt 的详细改动说明，请参阅：[技术架构与安全设计文档 (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)。
+
 ```text
 .
 ├── client/                 # 前端源码（HTML / 终端主题 CSS / 加密与 UI 模块）
 │   ├── css/                # landing.css / dark.css / quantum.css 等样式
 │   └── js/                 # AegisChat.js 核心协议、crypto/、pq/、终端 UI 与设置
+├── docs/                   # 技术架构与安全设计文档（ARCHITECTURE.md）
 ├── worker/                 # Cloudflare Workers 入口与 ChatRoom Durable Object
 ├── server/                 # 独立 Node.js WebSocket 盲中继服务（用于 Docker / 自建）
 ├── source-page/            # /source/ 源码审计与哈希核验页面
