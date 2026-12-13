@@ -768,7 +768,7 @@ export function openQuantumConfirmModal() {
 			<div class="q-info-row"><span class="ic">⚠️</span><span><b>兼容性</b>:旧版客户端无法协商,会被标记为“未就绪”,房间不会谎称已后量子。</span></div>
 			<div class="q-info-row"><span class="ic">🔒</span><span><b>不可静默降级</b>:开启后服务器无法退回经典;关闭需本地确认。</span></div>
 		</div>
-		<label class="q-check"><input type="checkbox" class="q-pqonly"><span><b>仅后量子(PQC-only)</b>:本房间消息只发给已协商后量子的成员,未升级者只显示提示——杜绝经典副本泄露,群聊才真正抗 HNDL。</span></label>
+		<label class="q-check"><input type="checkbox" class="q-pqonly" checked><span><b>仅后量子(PQC-only,推荐)</b>:本房间消息只发给已协商后量子的成员,未升级者只显示提示——杜绝经典副本泄露,群聊才真正抗 HNDL。取消勾选则对未升级者仍发经典副本。</span></label>
 		<div style="margin-bottom:6px;">
 			<a href="#" class="q-explain q-link">什么是后量子加密(PQC)?</a>
 		</div>
