@@ -333,25 +333,135 @@ body,
 	background: var(--nc-surface-hover, #f5f5f5);
 }
 
-/* ---- 文件上传弹窗 ---- */
+/* ---- 文件上传弹窗 (终端主题适配) ---- */
+.file-upload-overlay {
+	background: var(--nc-modal-bg, rgba(16, 6, 13, 0.68)) !important;
+	backdrop-filter: blur(4px);
+}
 .file-upload-container {
-	background: var(--nc-surface, #fff);
-	color: var(--nc-text, inherit);
+	background: var(--nc-term-bg, #2c001e) !important;
+	color: var(--nc-text, #f5f5f5) !important;
+	border: 1px solid var(--nc-border) !important;
+	border-radius: 12px !important;
+	box-shadow: var(--nc-term-shadow) !important;
+	font-family: var(--nc-font-mono);
+}
+.file-upload-header {
+	background: var(--nc-term-bar, #231b22) !important;
+	border-bottom: 1px solid var(--nc-border) !important;
+	padding: 14px 20px !important;
+}
+.file-upload-header h3 {
+	color: var(--nc-text, #f5f5f5) !important;
+	font-family: var(--nc-font-mono);
+	font-size: 15px !important;
+	margin: 0;
+}
+.file-upload-close {
+	color: var(--nc-text-muted) !important;
+	border-radius: 6px !important;
+}
+.file-upload-close:hover {
+	background: var(--nc-accent, #e95420) !important;
+	color: #ffffff !important;
 }
 .file-drop-zone {
-	border-color: var(--nc-border, #dcdcdc);
+	background: var(--nc-input-bg) !important;
+	border: 1.5px dashed var(--nc-border) !important;
+	border-radius: 8px !important;
 }
 .file-drop-zone:hover,
-.file-drop-zone.drag-over,
-.file-item:hover {
-	background: var(--nc-surface-hover, #f5f5f5);
+.file-drop-zone.drag-over {
+	border-color: var(--nc-accent, #e95420) !important;
+	background: var(--nc-room-active) !important;
+}
+.file-drop-text p {
+	color: var(--nc-text-muted) !important;
+}
+.file-drop-text p:first-child {
+	color: var(--nc-text) !important;
+}
+.file-browse-btn {
+	color: var(--nc-accent, #e95420) !important;
+}
+.file-list-header {
+	border-bottom: 1px solid var(--nc-border) !important;
+}
+.file-list-title {
+	color: var(--nc-text-muted) !important;
+	font-family: var(--nc-font-mono);
+}
+.file-clear-all-btn {
+	background: transparent !important;
+	color: #ff7b72 !important;
+	border: 1px solid rgba(255, 123, 114, 0.45) !important;
+	border-radius: 6px !important;
+	font-family: var(--nc-font-mono);
+}
+.file-clear-all-btn:hover {
+	background: rgba(255, 123, 114, 0.14) !important;
+	color: #ffa198 !important;
 }
 .file-item {
-	background: var(--nc-surface-2, #f8f9fa);
+	background: var(--nc-input-bg) !important;
+	border: 1px solid var(--nc-border) !important;
+	border-radius: 8px !important;
+}
+.file-item:hover {
+	background: var(--nc-surface-hover) !important;
+	border-color: var(--nc-accent, #e95420) !important;
+}
+.file-item-name {
+	color: var(--nc-text) !important;
+	font-family: var(--nc-font-mono);
+}
+.file-item-size {
+	color: var(--nc-text-faint) !important;
+	font-family: var(--nc-font-mono);
+}
+.file-item-remove {
+	color: var(--nc-text-muted) !important;
+}
+.file-item-remove:hover {
+	background: rgba(255, 123, 114, 0.16) !important;
+	color: #ff7b72 !important;
+}
+.file-list-summary {
+	background: var(--nc-room-active) !important;
+	border: 1px solid var(--nc-border) !important;
+	color: var(--nc-text) !important;
+	border-radius: 8px !important;
+	font-family: var(--nc-font-mono);
+}
+.file-upload-footer {
+	background: var(--nc-term-bar, #231b22) !important;
+	border-top: 1px solid var(--nc-border) !important;
+	padding: 14px 20px !important;
 }
 .file-upload-cancel-btn {
-	background: var(--nc-surface-2, #e9ecef);
-	color: var(--nc-text, inherit);
+	background: transparent !important;
+	border: 1px solid var(--nc-border) !important;
+	color: var(--nc-text-muted) !important;
+	border-radius: 7px !important;
+	font-family: var(--nc-font-mono);
+}
+.file-upload-cancel-btn:hover {
+	background: var(--nc-surface-hover) !important;
+	color: var(--nc-text) !important;
+}
+.file-upload-send-btn {
+	background: var(--nc-accent, #e95420) !important;
+	color: #ffffff !important;
+	border: none !important;
+	border-radius: 7px !important;
+	font-family: var(--nc-font-mono);
+	font-weight: 600;
+}
+.file-upload-send-btn:hover:not(:disabled) {
+	background: var(--nc-accent-hover, #f26332) !important;
+}
+.file-upload-send-btn:disabled {
+	opacity: 0.45 !important;
 }
 
 /* ---- 私聊气泡（phone.css 用 .bubble.me/.other.private-message 3类+!important,这里同等优先级覆盖） ---- */
