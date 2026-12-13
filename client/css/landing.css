@@ -112,6 +112,30 @@ body.login-page .login-container {
 	box-shadow: 0 4px 12px rgba(18, 184, 134, 0.28);
 }
 
+/* 预约房间小图标(问号左侧) */
+.appt-icon-btn {
+	position: absolute;
+	top: 16px;
+	right: 62px;
+	width: 40px;
+	height: 40px;
+	border: 0;
+	background: none;
+	color: var(--nc-text-muted, #666);
+	border-radius: 50%;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	transition: all 0.3s ease;
+	z-index: 10;
+}
+.appt-icon-btn:hover {
+	background: #12b886;
+	color: #fff;
+	transform: scale(1.1);
+}
+
 /* 卡片高度放宽,容纳品牌区下方按钮 */
 .flip-card,
 .flip-card-front,

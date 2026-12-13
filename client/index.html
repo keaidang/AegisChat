@@ -60,7 +60,11 @@
 		<div class="flip-card" id="flip-card">
 			<div class="flip-card-inner">
 				<!-- 卡片正面 - 登录表单 -->
-				<div class="flip-card-front">					<!-- 帮助按钮 -->
+				<div class="flip-card-front">					<!-- 预约房间小图标(问号左侧) -->
+					<button class="appt-icon-btn" id="qs-appointment" type="button" title="预约房间(生成二维码)" aria-label="预约房间">
+						<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+					</button>
+					<!-- 帮助按钮 -->
 					<button class="help-btn" id="help-btn" type="button" data-i18n-title="help.usage_guide">
 						<svg width="40" height="40" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
 							<circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2"/>
@@ -79,7 +83,6 @@
 							<button type="button" class="qs-btn qs-public" id="qs-public" data-i18n="ui.quick_public">⚡ 快速开始（公开）</button>
 							<button type="button" class="qs-btn qs-enc" id="qs-encrypted" data-i18n="ui.quick_encrypted">🔒 快速开始（加密）</button>
 						</div>
-						<button type="button" class="qs-btn qs-appt" id="qs-appointment" data-i18n="ui.quick_appointment">📅 预约房间（生成二维码）</button>
 					</div>
 				</div>				<!-- 卡片背面 - 使用说明 -->				<div class="flip-card-back">
 					<button class="help-btn back-btn" id="back-btn" type="button" data-i18n-title="help.back_to_login">
