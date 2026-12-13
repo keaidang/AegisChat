@@ -575,7 +575,10 @@ export function loginFormHandler(modal) {
 			btn = document.querySelector('#login-form .login-btn');
 			roomInput = document.getElementById('roomName')
 		}
-		const exists = roomsData.some(rd => rd.roomName && rd.roomName.toLowerCase() === roomName.toLowerCase());
+		// 安全:P2-6 本地去重必须与服务端频道哈希的大小写敏感性一致。
+		// 服务端用 sha256(channel) 做频道 ID,区分大小写;原来这里 toLowerCase() 后比较,
+		// 会把 "Room" 与 "room" 误判为同一房间而拒绝加入 —— 实际是两个不同频道。
+		const exists = roomsData.some(rd => rd.roomName && rd.roomName === roomName);
 		if (roomInput) {
 			roomInput.style.border = '';
 			roomInput.style.background = '';
