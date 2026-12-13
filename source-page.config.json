@@ -1,0 +1,27 @@
+{
+  "title": "源代码审计",
+  "version": "2026-12-13",
+  "include": [
+    "client/**",
+    "worker/**",
+    "server/**",
+    "scripts/**",
+    "source-page/**",
+    "package.json",
+    "package-lock.json",
+    "vite.config.js",
+    "LICENSE",
+    "README.md",
+    "README_EN.md",
+    "Dockerfile"
+  ],
+  "exclude": [
+    "**/node_modules/**",
+    "**/.git/**",
+    "**/dist/**",
+    "**/dist-source/**",
+    "**/*.map"
+  ],
+  "maxFileSizeKB": 1024,
+  "deployedBaseUrl": "https://x.cg.ax"
+}
