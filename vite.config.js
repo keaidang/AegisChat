@@ -47,6 +47,9 @@ export default defineConfig({
 				// 手动分块
 				manualChunks: (id) => {
 					if (id.includes('node_modules')) {
+						if (/emoji-picker-element|@rabbit-company\/ml-kem/.test(id)) {
+							return undefined
+						}
 						if (/@noble\/ciphers|elliptic|js-sha256/.test(id)) {
 							return 'crypto-libs'
 						}

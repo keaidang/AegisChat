@@ -4,7 +4,6 @@ import {
 	$,
 	on
 } from './util.dom.js';
-import 'emoji-picker-element';
 // Add emoji picker styles to document
 // 向文档添加 emoji 选择器样式
 const addEmojiPickerStyles = () => {
@@ -27,18 +26,43 @@ export function setupEmojiPicker({
 		addEmojiPickerStyles();
 		const oldPicker = $('emoji-picker', btn.parentNode);
 		if (oldPicker) oldPicker.remove();
-		const picker = document.createElement('emoji-picker');
-		picker.style.display = 'none';
 		btn.parentNode.style.position = 'relative';
-		btn.parentNode.appendChild(picker);
-		// Emoji click event
-		// 监听 emoji 点击事件
-		picker.addEventListener('emoji-click', event => {
-			insertEmoji(input, event.detail.unicode);
-			hidePickerWithAnimation();
-		});
-		
+
+		let picker = null;
+		let loadingPromise = null;
+		let isOpen = false;
+		let hideTimer = null;
+
+		async function ensurePicker() {
+			if (picker) return picker;
+			if (!loadingPromise) {
+				loadingPromise = (async () => {
+					const [{ default: dataUrl }] = await Promise.all([
+						import('emoji-picker-element-data/en/emojibase/data.json?url'),
+						import('emoji-picker-element')
+					]);
+					const el = document.createElement('emoji-picker');
+					el.dataSource = dataUrl;
+					el.style.display = 'none';
+					btn.parentNode.appendChild(el);
+					el.addEventListener('emoji-click', event => {
+						insertEmoji(input, event.detail.unicode);
+						hidePickerWithAnimation();
+					});
+					picker = el;
+					return el;
+				})().catch((err) => {
+					loadingPromise = null;
+					throw err;
+				});
+			}
+			return loadingPromise;
+		}
+
 		function showPickerWithAnimation() {
+			if (!picker) return;
+			if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+			isOpen = true;
 			picker.style.display = 'block';
 			// 强制触发重绘，然后添加打开动画
 			picker.offsetHeight; // 强制重绘
@@ -46,27 +70,35 @@ export function setupEmojiPicker({
 		}
 		
 		function hidePickerWithAnimation() {
+			if (!picker || !isOpen) return;
+			isOpen = false;
 			picker.classList.remove('show');
-			setTimeout(() => {
-				picker.style.display = 'none';
+			if (hideTimer) clearTimeout(hideTimer);
+			hideTimer = setTimeout(() => {
+				if (!isOpen && picker) picker.style.display = 'none';
 			}, 300);
 		}
 		
-		// Button click toggles picker
-		// 按钮点击切换选择器显示
-		on(btn, 'click', (ev) => {
+		// Button click toggles picker (lazy-loads emoji-picker-element + local data on first click)
+		// 按钮点击切换选择器显示（首次点击时才惰性加载组件与本地表情数据，首屏零开销且零外连）
+		on(btn, 'click', async (ev) => {
 			ev.stopPropagation();
-			if (picker.style.display === 'none') {
-				showPickerWithAnimation();
-			} else {
+			if (isOpen) {
 				hidePickerWithAnimation();
+				return;
+			}
+			try {
+				await ensurePicker();
+				showPickerWithAnimation();
+			} catch (err) {
+				console.error('Failed to load emoji picker:', err);
 			}
 		});
 		// Hide picker when clicking outside
 		// 点击外部隐藏选择器
 		on(document, 'click', (ev) => {
-			if (!picker.contains(ev.target) && ev.target !== btn) {
-		hidePickerWithAnimation();
+			if (picker && !picker.contains(ev.target) && ev.target !== btn) {
+				hidePickerWithAnimation();
 			}
 		});
 	} catch (error) {
