@@ -47,31 +47,42 @@
 	display: inline-block;
 }
 
-/* 通用模态按钮 */
+/* 通用模态按钮 (终端风格) */
 .q-btn {
-	border-radius: 8px;
-	padding: 8px 14px;
+	border-radius: 7px;
+	padding: 9px 15px;
 	cursor: pointer;
-	font-size: 14px;
+	font-family: var(--nc-font-mono, monospace);
+	font-size: 13.5px;
+	font-weight: 600;
+	box-sizing: border-box;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .q-btn-ghost {
 	border: 1px solid var(--nc-border, #d0d4d9);
-	background: var(--nc-surface, #fff);
-	color: var(--nc-text, #333);
+	background: transparent;
+	color: var(--nc-text-muted, #333);
+}
+.q-btn-ghost:hover {
+	background: var(--nc-surface-hover, #f5f5f5);
+	color: var(--nc-text, #111);
 }
 .q-btn-primary {
 	border: none;
-	background: #1a7f37;
+	background: var(--nc-accent, #e95420);
 	color: #fff;
+}
+.q-btn-primary:hover {
+	background: var(--nc-accent-hover, #f26332);
 }
 .q-btn-danger {
 	border: none;
-	background: #b42318;
+	background: #c93c37;
 	color: #fff;
 }
 .q-link {
 	font-size: 13px;
-	color: #1a7f37;
+	color: var(--nc-accent, #e95420);
 	text-decoration: none;
 	cursor: pointer;
 }
@@ -164,16 +175,58 @@
 }
 .member-shield:hover { opacity: 1; background: var(--nc-surface-hover, #f5f5f5); }
 
-/* 预约房间卡片 */
-.appt-label { display: block; text-align: left; font-size: 13px; color: var(--nc-text-muted, #57606a); margin: 6px 0 6px; }
+/* 终端弹窗容器与预约房间卡片 */
+.login-modal-card.q-term-modal {
+	width: min(460px, 92vw) !important;
+	max-width: 92vw !important;
+	box-sizing: border-box !important;
+	text-align: left !important;
+}
+.q-term-body {
+	padding: 20px 22px 22px !important;
+	box-sizing: border-box !important;
+	font-family: var(--nc-font-mono, monospace);
+}
+.q-term-body .q-modal-head {
+	font-family: var(--nc-font-mono, monospace);
+	font-size: 18px !important;
+	font-weight: 700;
+	margin: 0 0 10px !important;
+	text-align: left;
+}
+.q-term-body .q-body {
+	font-size: 13px;
+	line-height: 1.65;
+	color: var(--nc-text-muted);
+	margin: 0 0 14px;
+	text-align: left;
+}
+.appt-label {
+	display: block;
+	text-align: left;
+	font-family: var(--nc-font-mono, monospace);
+	font-size: 12.5px;
+	color: var(--nc-prompt-user, #8ae234);
+	margin: 4px 0 8px;
+}
 .appt-time {
+	display: block;
 	width: 100%;
-	padding: 10px 12px;
+	box-sizing: border-box;
+	height: 44px;
+	padding: 0 12px;
 	border: 1px solid var(--nc-border, #e2e5e9);
 	border-radius: 8px;
 	background: var(--nc-input-bg, #fff);
 	color: var(--nc-text, #1f2328);
+	font-family: var(--nc-font-mono, monospace);
 	font-size: 14px;
+	outline: none;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.appt-time:focus {
+	border-color: var(--nc-accent, #e95420);
+	box-shadow: 0 0 0 2px var(--nc-accent-ring, rgba(233, 84, 32, 0.24));
 }
 .appt-result { margin-top: 14px; text-align: center; }
 .appt-qr { width: 240px; height: 240px; border-radius: 12px; background: #fff; padding: 8px; border: 1px solid var(--nc-border, #e2e5e9); }

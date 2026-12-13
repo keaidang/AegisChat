@@ -226,13 +226,13 @@ function printAppointment(overlay) {
 
 export function openAppointmentModal() {
 	const { overlay, close } = modalShell(`
-		<h1 class="q-modal-head">📅 预约房间</h1>
-		<p class="q-body">生成一个加密房间的加入二维码:到点让朋友扫码即可进入同一房间。仅作约定,不限制房间本身。</p>
-		<label class="appt-label">预约时间(可留空)</label>
+		<h1 class="q-modal-head">预约房间</h1>
+		<p class="q-body">生成一个加密房间的加入二维码：到点让朋友扫码即可进入同一房间。仅作约定，不限制房间本身。</p>
+		<label class="appt-label" for="appt-time">time $ 预约时间（可留空）</label>
 		<input type="datetime-local" class="appt-time" id="appt-time">
 		<div class="q-modal-actions">
 			<button class="q-cancel q-btn q-btn-ghost">${t('quantum.cancel', 'Cancel')}</button>
-			<button class="q-gen q-btn q-btn-primary">生成预约二维码</button>
+			<button class="q-gen q-btn q-btn-primary">生成预约二维码 ↵</button>
 		</div>
 		<div class="appt-result" id="appt-result" style="display:none;">
 			<img class="appt-qr" id="appt-qr" alt="预约二维码">
@@ -251,7 +251,7 @@ export function openAppointmentModal() {
 			<p class="appt-print-link" id="appt-print-link"></p>
 			<p class="appt-print-tip">扫码或打开链接进入房间(端到端加密)</p>
 		</div>
-	`);
+	`, 'aegis@node: ~/schedule');
 	overlay.querySelector('.q-cancel').onclick = close;
 	overlay.querySelector('.q-gen').onclick = async () => {
 		const btn = overlay.querySelector('.q-gen');
@@ -927,14 +927,16 @@ export function refreshQuantumUI() {
 	injectQuantumControl();
 }
 
-function modalShell(innerHtml) {
+function modalShell(innerHtml, termTitle = 'aegis@node: ~/dialog') {
 	const overlay = document.createElement('div');
 	overlay.className = 'login-modal';
-	overlay.innerHTML = `<div class="login-modal-bg"></div><div class="login-modal-card" style="max-width:480px;">${innerHtml}</div>`;
+	overlay.innerHTML = `<div class="login-modal-bg"></div><div class="login-modal-card term-window q-term-modal"><div class="term-header"><span class="term-title">${escapeHTML(termTitle)}</span><div class="term-actions"><button class="login-modal-close hdr-icon-btn" type="button" aria-label="关闭">&times;</button></div></div><div class="term-body q-term-body">${innerHtml}</div></div>`;
 	document.body.appendChild(overlay);
 	const close = () => overlay.remove();
 	const bg = overlay.querySelector('.login-modal-bg');
 	if (bg) bg.addEventListener('click', close);
+	const xBtn = overlay.querySelector('.login-modal-close');
+	if (xBtn) xBtn.addEventListener('click', close);
 	return { overlay, close };
 }
 
