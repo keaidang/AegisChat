@@ -423,7 +423,7 @@ export function handleIdentityWarning(idx, clientId, kind) {
 	} else if (kind === 'legacy') {
 		msg = t('identity.warning_legacy', '⚠️ {name} 的握手包缺少身份签名,无法验证其身份,请谨慎。').replace('{name}', name);
 	} else if (kind === 'downgrade_blocked') {
-		msg = t('quantum.downgrade_blocked', '🛡 已拦截来自 {name} 的降级请求:你仍开启着后量子加密,会话保持后量子强度。若要回退经典,请在本端手动关闭。').replace('{name}', name);
+		msg = t('quantum.downgrade_blocked', '🛡 已拦截来自 {name} 的降级请求：你仍开启着后量子加密，已将其隔离（无法收发消息）。如需恢复，请让对方刷新重新加入，或在本端手动关闭后量子。').replace('{name}', name);
 	} else if (kind === 'safety_changed') {
 		msg = t('identity.warning_safety_changed', '⚠️ {name} 的身份安全码与此前记录不一致!其身份密钥可能被替换(疑似中间人),请通过可信渠道核对安全码。').replace('{name}', name);
 	} else {

@@ -1481,6 +1481,12 @@ class AegisChat {
 				// 否则攻击者可通过一条 pqoff 把会话静默降回经典,破坏 HNDL 防护。
 				if (this.quantum.requested) {
 					this.logEvent('handlePqMessage', 'blocked peer-initiated downgrade (pqoff)', 'error');
+					// 保持强隔离:绝不把 ch.shared 退回经典密钥(继续拒收对端经典消息、不发经典明文);
+					// 同时把对端状态标为 downgraded 并刷新量子统计,让顶栏从绿标变为黄色(如 1/2)明确提示已隔离。
+					if (ch.pqState === 'active') {
+						ch.pqState = 'downgraded';
+						this.emitQuantum();
+					}
 					if (this.callbacks.onIdentityWarning) {
 						try { this.callbacks.onIdentityWarning(clientId, 'downgrade_blocked') } catch (e) { /* ignore */ }
 					}
