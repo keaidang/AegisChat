@@ -166,7 +166,6 @@ class AegisChat {
 		// 安全:P2-7 用无原型对象。serverDecrypted.c 由服务器提供,若为 '__proto__'/'constructor',
 		// 普通对象会取到 Object.prototype 并被写入 peerIdPub,随后 for...in 把继承属性枚举成"成员"。
 		this.channel = Object.create(null);
-		this._restoreQuantumIntent();
 		try {
 			this.connection = new WebSocket(this.config.wsAddress);
 			this.connection.onopen = this.onOpen;
@@ -353,16 +352,22 @@ class AegisChat {
 					}
 					for (const clientId of serverDecrypted.p) {
 						if (!this.channel[clientId]) {
-							this.channel[clientId] = { username: null, keys: this.clientEc.genKeyPair(), shared: null };
-							payloads[clientId] = await this._signedPackage(this.channel[clientId].keys.getPublic('hex'))
+							this.channel[clientId] = { username: null, keys: this.clientEc.genKeyPair(), shared: null, _pkgSent: false };
+							const pkg = await this._signedPackage(this.channel[clientId].keys.getPublic('hex'));
+							if (this.channel[clientId] && !this.channel[clientId]._pkgSent) {
+								payloads[clientId] = pkg;
+							}
 						}
 					}
 				} else if (serverDecrypted.a === 'l+') {
 					for (const clientId of serverDecrypted.p) {
 						if (typeof clientId !== 'string' || !clientId) continue;
 						if (!this.channel[clientId]) {
-							this.channel[clientId] = { username: null, keys: this.clientEc.genKeyPair(), shared: null };
-							payloads[clientId] = await this._signedPackage(this.channel[clientId].keys.getPublic('hex'))
+							this.channel[clientId] = { username: null, keys: this.clientEc.genKeyPair(), shared: null, _pkgSent: false };
+							const pkg = await this._signedPackage(this.channel[clientId].keys.getPublic('hex'));
+							if (this.channel[clientId] && !this.channel[clientId]._pkgSent) {
+								payloads[clientId] = pkg;
+							}
 						}
 					}
 				} else {
@@ -375,10 +380,18 @@ class AegisChat {
 						delete(this.quantum.perPeer[clientId])
 					}
 				}
-				if (Object.keys(payloads).length > 0) {
+				// 同步过滤已在 await 期间经由单播 a:'c' 发过握手的对端,并原子置 _pkgSent=true 后立刻发送 a:'w'
+				const finalPayloads = {};
+				for (const cid in payloads) {
+					if (this.channel[cid] && !this.channel[cid]._pkgSent) {
+						finalPayloads[cid] = payloads[cid];
+						this.channel[cid]._pkgSent = true;
+					}
+				}
+				if (Object.keys(finalPayloads).length > 0) {
 					this.sendMessage(this.encryptServerMessage({
 						a: 'w',
-						p: payloads,
+						p: finalPayloads,
 					}, this.serverShared))
 				}
 			} catch (error) {
@@ -425,15 +438,22 @@ class AegisChat {
 						username: null,
 						keys: this.clientEc.genKeyPair(),
 						shared: null,
+						_pkgSent: false,
 						_handshakeInflight: true,
 					};
+				} else {
+					this.channel[peerId]._handshakeInflight = true;
+				}
+				// 安全:确保本端签名握手包一定先于 a:'u' / a:'pq' 发出。
+				// 若 l/l+ 正在 await _signedPackage 尚未发 a:'w',这里立刻补发单播握手并置 _pkgSent=true,
+				// 避免对端先收到 a:'u'(无 '.')而被误判为无签名握手包拒绝。
+				if (!this.channel[peerId]._pkgSent) {
+					this.channel[peerId]._pkgSent = true;
 					this.sendMessage(this.encryptServerMessage({
 						a: 'c',
 						p: await this._signedPackage(this.channel[peerId].keys.getPublic('hex')),
 						c: peerId
 					}, this.serverShared))
-				} else {
-					this.channel[peerId]._handshakeInflight = true;
 				}
 				// H1:验签对端握手包。伪造/结构错误 → 疑似中继掉包,拒绝建立该会话
 				const pkg = await this._verifyPackage(serverDecrypted.p);
@@ -480,20 +500,12 @@ class AegisChat {
 					}, this.channel[peerId].shared, peerId, this.channel[peerId]),
 					c: peerId
 				}, this.serverShared))
-				// 安全:持久化的对端防降级下限(sticky floor)。若此前曾与该身份达成过 PQ,
-				// 不允许静默退回经典:自动拉起本端后量子并在激活前锁定(不发经典副本)。
-				const stickyFloor = this.channel[peerId].peerIdPub ? getFloor(this.channel[peerId].peerIdPub) : SUITE.CLASSICAL;
+				// 记录本会话内对端套件状态(不从 localStorage 自动跨刷新强开后量子,刷新后保持默认经典由用户手动开启)
 				this.quantum.perPeer[peerId] = {
 					suite: SUITE.CLASSICAL,
-					floor: stickyFloor,
+					floor: SUITE.CLASSICAL,
 					peerIdentity: this.channel[peerId].peerIdPub || null
 				};
-				if (rank(stickyFloor) >= rank(SUITE.PQ)) {
-					this.channel[peerId].floorRequiresPq = true;
-					if (!this.quantum.requested) {
-						this.enableQuantum().catch(() => {});
-					}
-				}
 				// 若本机已开启后量子且模块就绪,则在该会话建立后发起 PQ 协商
 				if (this.quantum.requested && this.kemImpl) {
 					this.beginPq(peerId)
@@ -1143,20 +1155,9 @@ class AegisChat {
 		this.quantum.kemReady = true;
 		this.quantum.loadReason = '';
 		this.kemImpl = res.impl;
-		try { localStorage.setItem(this._pqIntentKey(), '1') } catch (e) { /* ignore */ }
-		// 安全:Phase1-C 任何路径开启后量子都默认强制"仅后量子",杜绝经典副本泄露。
-		// 只有显式 opts.pqOnly===false(UI 取消勾选)才回退,且会被持久化为 '0' 供下次恢复。
-		if (opts.pqOnly === false) {
-			this.quantum.pqOnly = false;
-			try { localStorage.setItem(this._pqIntentKey() + '_only', '0') } catch (e) { /* ignore */ }
-		} else {
-			let explicitOff = false;
-			try { explicitOff = localStorage.getItem(this._pqIntentKey() + '_only') === '0' } catch (e) { /* ignore */ }
-			if (!explicitOff) {
-				this.quantum.pqOnly = true;
-				try { localStorage.setItem(this._pqIntentKey() + '_only', '1') } catch (e) { /* ignore */ }
-			}
-		}
+		// 仅当前会话生效(不写入 localStorage 持久化,避免刷新网页或无痕多窗口自动开启后量子)
+		// 安全:Phase1-C 开启后量子默认强制"仅后量子",杜绝经典副本泄露;仅当 UI 显式取消勾选(opts.pqOnly===false)才放行经典副本。
+		this.quantum.pqOnly = (opts.pqOnly !== false);
 		// 对已建立的会话就地发起 PQ 协商(保留经典会话,不中断)
 		this.beginPqOnExistingPeers();
 		this.emitQuantum({ phase: 'ready', ok: true });
