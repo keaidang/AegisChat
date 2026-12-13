@@ -1,6 +1,5 @@
 {
-  "title": "源代码审计",
-  "version": "2026-12-13",
+  "title": "AegisChat 源代码审计",
   "include": [
     "client/**",
     "worker/**",
