@@ -52,6 +52,27 @@
 	--surface-color: #17202a;
 }
 
+/* 浅色:显式定义高对比变量,避免"未定义→回退"在亮壁纸上文字发灰看不清 */
+:root[data-color-scheme="light"] {
+	--nc-bg: #ffffff;
+	--nc-surface: #ffffff;
+	--nc-surface-2: #f2f4f7;
+	--nc-surface-hover: #eaecef;
+	--nc-text: #1f2328;
+	--nc-text-muted: #57606a;
+	--nc-text-faint: #6b7480;
+	--nc-border: #d0d7de;
+	--nc-bubble-me: #d7f7d0;
+	--nc-bubble-other: #ffffff;
+	--nc-bubble-system: rgba(233, 238, 243, 0.96);
+	--nc-room-active: #7bc0ff;
+	--nc-input-bg: #ffffff;
+	--nc-modal-bg: rgba(255, 255, 255, 0.6);
+	--nc-scrollbar: #c7ccd1;
+	--nc-scrollbar-hover: #aeb4bb;
+	--surface-color: #ffffff;
+}
+
 /* ---- 基础 ---- */
 body,
 .container,
