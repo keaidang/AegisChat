@@ -55,6 +55,7 @@ class AegisChat {
 			onClientList: callbacks.onClientList || null,
 			onClientMessage: callbacks.onClientMessage || null,
 			onQuantumChange: callbacks.onQuantumChange || null,
+			onPeerPqRequest: callbacks.onPeerPqRequest || null,
 		};
 		// ---- 后量子模式状态(默认全关 → 与现有经典行为逐字节一致,零回归) ----
 		this.quantum = {
@@ -765,6 +766,12 @@ class AegisChat {
 		}
 		this.quantum.requested = false;
 		try { localStorage.removeItem(this._pqIntentKey()) } catch (e) { /* ignore */ }
+		// 先通知已激活 PQ 的对端同步降级(用当前 pqKey 加密),再本地回退
+		for (const clientId in this.channel) {
+			if (this.channel[clientId].pqState === 'active') {
+				this.sendClientControl(clientId, { a: 'pqoff' })
+			}
+		}
 		this.revertPq();
 		this.emitQuantum({ phase: 'disabled' });
 		return { ok: true }
@@ -912,7 +919,17 @@ class AegisChat {
 
 	async handlePqMessage(clientId, msg) {
 		const ch = this.channel[clientId];
-		if (!ch || !this.kemImpl) return;
+		if (!ch) return;
+		// 本机未开启抗量子:若对端请求 PQ,提示用户可升级(每对端一次),不谎报、不自动开
+		if (!this.kemImpl) {
+			if (msg.a === 'pq' && !ch._pqReqNotified) {
+				ch._pqReqNotified = true;
+				if (this.callbacks.onPeerPqRequest) {
+					try { this.callbacks.onPeerPqRequest(clientId) } catch (e) { /* ignore */ }
+				}
+			}
+			return;
+		}
 		try {
 			if (msg.a === 'pq') {
 				await this.ensureKemKeys(ch);
@@ -941,6 +958,19 @@ class AegisChat {
 					this.quantum.perPeer[clientId] = { suite: SUITE.PQ };
 					this.emitQuantum()
 				}
+			} else if (msg.a === 'pqoff') {
+				// 对端降级:本端同步回退到经典密钥,保持两端一致(避免一端抗量子一端经典导致失联/徽章失真)
+				if (ch.xssHex) {
+					ch.shared = Buffer.from(this.xorHex(ch.xssHex, this.credentials.password), 'hex');
+				}
+				if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
+				ch.pqState = null;
+				ch.pqKey = null;
+				ch.ssOut = null;
+				ch.ssIn = null;
+				ch.helloReplied = false;
+				delete this.quantum.perPeer[clientId];
+				this.emitQuantum()
 			}
 		} catch (error) {
 			this.logEvent('handlePqMessage', error, 'error')

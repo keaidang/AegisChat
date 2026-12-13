@@ -666,11 +666,12 @@ function getActiveChat() {
 
 // 依据实际协商状态(非服务器布尔)生成徽章文案与配色。
 function quantumBadge(status) {
-	if (!status) return { text: t('quantum.status_classical', 'Classical E2EE'), color: '#8a8f98', dot: '#9aa0a6' };
-	if (status.trulyQuantum) return { text: t('quantum.status_quantum', 'Quantum-resistant'), color: '#1a7f37', dot: '#2ea043' };
-	if (status.requested && status.kemReady && status.pq > 0) return { text: `${t('quantum.status_partial', 'Partly upgraded')} ${status.pq}/${status.total}`, color: '#9a6700', dot: '#d4a72c' };
-	if (status.requested && !status.kemReady) return { text: t('quantum.status_partial', 'Partly upgraded'), color: '#9a6700', dot: '#d4a72c' };
-	return { text: t('quantum.status_classical', 'Classical E2EE'), color: '#8a8f98', dot: '#9aa0a6' };
+	if (!status) return { text: t('quantum.btn_enable', '🛡 Enable post-quantum'), color: '#8a8f98', dot: '#9aa0a6', title: t('quantum.btn_tooltip_off', 'Click to enable post-quantum encryption') };
+	if (status.trulyQuantum) return { text: '🛡 ' + t('quantum.status_quantum', 'Quantum-resistant'), color: '#1a7f37', dot: '#2ea043', title: t('quantum.btn_tooltip_on', 'Post-quantum on; click to view/disable') };
+	if (status.requested && status.kemReady && status.pq > 0) return { text: `🛡 ${status.pq}/${status.total}`, color: '#9a6700', dot: '#d4a72c', title: t('quantum.btn_tooltip_on', 'Post-quantum on; click to view/disable') };
+	if (status.requested && !status.kemReady) return { text: '🛡 ' + t('quantum.status_partial', 'Partly upgraded'), color: '#9a6700', dot: '#d4a72c', title: t('quantum.btn_tooltip_on', 'Post-quantum on; click to view/disable') };
+	if (status.requested && status.kemReady) return { text: '🛡 ' + t('quantum.status_quantum', 'Quantum-resistant'), color: '#1a7f37', dot: '#2ea043', title: t('quantum.btn_tooltip_on', 'Post-quantum on; click to view/disable') };
+	return { text: t('quantum.btn_enable', '🛡 Enable post-quantum'), color: '#8a8f98', dot: '#9aa0a6', title: t('quantum.btn_tooltip_off', 'Click to enable post-quantum encryption') };
 }
 
 // 在头部注入 白天/暗夜 切换按钮
@@ -724,6 +725,7 @@ export function injectQuantumControl() {
 		actions.insertBefore(ctrl, actions.firstChild);
 	}
 	ctrl.innerHTML = `<span class="quantum-dot" style="background:${badge.dot}"></span><span>${escapeHTML(badge.text)}</span>`;
+	if (badge.title) ctrl.title = badge.title;
 }
 
 // 刷新徽章(room.js 收到 onQuantumChange 时调用)

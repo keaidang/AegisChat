@@ -137,7 +137,8 @@ export function joinRoom(userName, roomName, password, modal = null, onResult) {
 		onClientList: (list, selfId) => handleClientList(idx, list, selfId),
 		onClientLeft: (clientId) => handleClientLeft(idx, clientId),
 		onClientMessage: (msg) => handleClientMessage(idx, msg),
-		onQuantumChange: (st) => handleQuantumChange(idx, st)
+		onQuantumChange: (st) => handleQuantumChange(idx, st),
+		onPeerPqRequest: (clientId) => handlePeerPqRequest(idx, clientId)
 	};
 	const chatInst = new window.AegisChat(window.config, callbacks);
 	chatInst.setCredentials(userName, roomName, password);
@@ -340,6 +341,19 @@ export function handleClientMessage(idx, msg) {
 	if (window.notifyMessage) {
 		window.notifyMessage(newRd.roomName, notificationMsgType, msg.data, realUserName);
 	}
+}
+
+// Handle a peer requesting post-quantum mode (local user hasn't enabled)
+// 处理对端请求开启抗量子(本机尚未开启)——提示用户可升级
+export function handlePeerPqRequest(idx, clientId) {
+	const rd = roomsData[idx];
+	if (!rd) return;
+	if (activeRoomIndex !== idx) return;
+	const user = rd.userMap && rd.userMap[clientId];
+	const name = user ? (user.userName || user.username || user.name || t('ui.anonymous', 'Anonymous')) : t('ui.anonymous', 'Anonymous');
+	const msg = t('quantum.peer_request', '{name} 正在请求抗量子模式,你可点击右上角 🛡 开启升级。').replace('{name}', name);
+	rd.messages.push({ type: 'system', text: msg });
+	window.addSystemMsg && window.addSystemMsg(msg);
 }
 
 // Handle quantum negotiation change for a room
