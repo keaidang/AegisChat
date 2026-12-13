@@ -78,6 +78,10 @@ const LANGUAGES = {
 			'quantum.explain_scope_t': 'Scope and limits',
 			'quantum.explain_scope_b': 'It protects the long-term confidentiality of message bodies only. It does not hide metadata (who is in a room, message size/timing) and does not retroactively protect messages sent before enabling it.',
 			'quantum.explain_close': 'Got it',
+			'identity.safety_btn': 'Verify safety number (anti man-in-the-middle)',
+			'identity.warning': '⚠️ Cannot verify {name}\'s identity signature; the connection may be intercepted by a man-in-the-middle. Session refused.',
+			'identity.mark_verified': 'Mark as verified',
+			'identity.verified_done': 'Marked this member\'s identity as verified.',
 			
 			// Settings panel
 			'settings.title': 'Settings',
@@ -257,6 +261,10 @@ const LANGUAGES = {
 			'quantum.explain_scope_t': '范围与局限',
 			'quantum.explain_scope_b': '它只保护消息正文的长期机密性，不隐藏元数据（谁在哪个房间、消息大小/时序），也不追溯保护开启之前已发送的消息。',
 			'quantum.explain_close': '我知道了',
+			'identity.safety_btn': '核对安全码(防中间人)',
+			'identity.warning': '⚠️ 无法验证 {name} 的身份签名,连接可能被中间人劫持,已拒绝建立会话。',
+			'identity.mark_verified': '标记已验证',
+			'identity.verified_done': '已标记该成员身份为已验证。',
 			
 			// Settings panel
 			'settings.title': '设置',

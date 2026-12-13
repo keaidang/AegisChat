@@ -138,7 +138,8 @@ export function joinRoom(userName, roomName, password, modal = null, onResult) {
 		onClientLeft: (clientId) => handleClientLeft(idx, clientId),
 		onClientMessage: (msg) => handleClientMessage(idx, msg),
 		onQuantumChange: (st) => handleQuantumChange(idx, st),
-		onPeerPqRequest: (clientId) => handlePeerPqRequest(idx, clientId)
+		onPeerPqRequest: (clientId) => handlePeerPqRequest(idx, clientId),
+		onIdentityWarning: (clientId, kind) => handleIdentityWarning(idx, clientId, kind)
 	};
 	const chatInst = new window.AegisChat(window.config, callbacks);
 	chatInst.setCredentials(userName, roomName, password);
@@ -394,6 +395,17 @@ export function handleQuantumChange(idx, status) {
 	} else {
 		refreshQuantumUI();
 	}
+}
+
+// Handle identity verification warning (possible relay key-substitution)
+// 处理身份验签失败告警(疑似中继掉包)
+export function handleIdentityWarning(idx, clientId, kind) {
+	const rd = roomsData[idx];
+	if (!rd || activeRoomIndex !== idx) return;
+	const user = rd.userMap && rd.userMap[clientId];
+	const name = user ? (user.userName || user.username || user.name || t('ui.anonymous', 'Anonymous')) : t('ui.anonymous', 'Anonymous');
+	const msg = t('identity.warning', '⚠️ 无法验证 {name} 的身份签名,连接可能被中间人劫持,已拒绝建立会话。').replace('{name}', name);
+	window.addSystemMsg && window.addSystemMsg(msg);
 }
 
 // Toggle private chat with a user

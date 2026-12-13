@@ -33,6 +33,17 @@ import {
 	hkdf,
 	concat
 } from './crypto/hkdf.js';
+// H2:客户端之间的消息改用认证加密 ChaCha20-Poly1305(@noble/ciphers,已审计),防篡改
+import {
+	chacha20poly1305
+} from '@noble/ciphers/chacha.js';
+// H1:长期身份密钥 + 握手签名/验签 + 带外安全码
+import {
+	getIdentityPublicB64,
+	signB64,
+	verifyB64,
+	safetyNumber
+} from './crypto/identity.js';
 window.Buffer = Buffer;
 
 // Main AegisChat class for secure communication
@@ -56,6 +67,7 @@ class AegisChat {
 			onClientMessage: callbacks.onClientMessage || null,
 			onQuantumChange: callbacks.onQuantumChange || null,
 			onPeerPqRequest: callbacks.onPeerPqRequest || null,
+			onIdentityWarning: callbacks.onIdentityWarning || null,
 		};
 		// ---- 后量子模式状态(默认全关 → 与现有经典行为逐字节一致,零回归) ----
 		this.quantum = {
@@ -287,7 +299,7 @@ class AegisChat {
 							keys: this.clientEc.genKeyPair(),
 							shared: null,
 						};
-						payloads[clientId] = this.channel[clientId].keys.getPublic('hex')
+						payloads[clientId] = await this._signedPackage(this.channel[clientId].keys.getPublic('hex'))
 					}
 				}
 				if (Object.keys(payloads).length > 0) {
@@ -332,14 +344,26 @@ class AegisChat {
 					};
 					this.sendMessage(this.encryptServerMessage({
 						a: 'c',
-						p: this.channel[serverDecrypted.c].keys.getPublic('hex'),
+						p: await this._signedPackage(this.channel[serverDecrypted.c].keys.getPublic('hex')),
 						c: serverDecrypted.c
 					}, this.serverShared))
 				}
-				const _xssHex = this.channel[serverDecrypted.c].keys.derive(this.clientEc.keyFromPublic(serverDecrypted.p, 'hex').getPublic()).toString('hex').padEnd(64, '8').substr(0, 64);
+				// H1:验签对端握手包。伪造/结构错误 → 疑似中继掉包,拒绝建立该会话
+				const pkg = await this._verifyPackage(serverDecrypted.p);
+				if (pkg.status === 'forged' || pkg.status === 'bad') {
+					this.logEvent('onMessage-client', 'identity verification failed: ' + pkg.status, 'error');
+					if (this.callbacks.onIdentityWarning) {
+						try { this.callbacks.onIdentityWarning(serverDecrypted.c, pkg.status) } catch (e) { /* ignore */ }
+					}
+					return
+				}
+				// 'verified' 合法;'legacy' 旧客户端无签名 → 允许但标记未验证
+				this.channel[serverDecrypted.c].peerIdPub = pkg.idPub || null;
+				this.channel[serverDecrypted.c].identityVerified = (pkg.status === 'verified');
+				const _xssHex = this.channel[serverDecrypted.c].keys.derive(this.clientEc.keyFromPublic(pkg.xpub, 'hex').getPublic()).toString('hex').padEnd(64, '8').substr(0, 64);
 				// 缓存原始 X25519 秘密(hex),供 PQ 混合密钥派生复用(不参与 password 的 xorHex)
 				this.channel[serverDecrypted.c].xssHex = _xssHex;
-				this.channel[serverDecrypted.c].peerXpk = serverDecrypted.p;
+				this.channel[serverDecrypted.c].peerXpk = pkg.xpub;
 				this.channel[serverDecrypted.c].shared = Buffer.from(this.xorHex(_xssHex, this.credentials.password), 'hex');
 				this.sendMessage(this.encryptServerMessage({
 					a: 'c',
@@ -617,33 +641,33 @@ class AegisChat {
 		return (decrypted)
 	}
 
-	// Encrypt a message for a client
-	// 加密发送给客户端的消息
+	// Encrypt a message for a client (ChaCha20-Poly1305 AEAD; tamper-evident)
+	// 加密发送给客户端的消息(认证加密,任何篡改都会解密失败)
 	encryptClientMessage(message, key) {
 		let encrypted = '';
 		try {
-			message = Buffer.from(JSON.stringify(message), 'utf8');
-			if ((message.length % 16) !== 0) {
-				message = Buffer.from([...message, ...Buffer.alloc(16 - (message.length % 16))])
-			}
-			const iv = Buffer.from(crypto.getRandomValues(new Uint8Array(12)));
-			const counter = Buffer.from(crypto.getRandomValues(new Uint8Array(4)));
-			const cipher = new chacha(key, iv, counter.reduce((a, b) => a * b));
-			encrypted = iv.toString('base64') + '|' + counter.toString('base64') + '|' + Buffer.from(cipher.encrypt(message)).toString('base64')
+			const plain = new TextEncoder().encode(JSON.stringify(message));
+			const keyBytes = (key instanceof Uint8Array) ? key : new Uint8Array(key);
+			const nonce = crypto.getRandomValues(new Uint8Array(12));
+			const ct = chacha20poly1305(keyBytes, nonce).encrypt(plain);
+			encrypted = Buffer.from(nonce).toString('base64') + '|' + Buffer.from(ct).toString('base64')
 		} catch (error) {
 			this.logEvent('encryptClientMessage', error, 'error')
 		}
 		return (encrypted)
 	}
 
-	// Decrypt a message from a client
-	// 解密来自客户端的消息
+	// Decrypt a message from a client (verifies Poly1305 tag)
+	// 解密来自客户端的消息(校验认证标签,失败返回空对象)
 	decryptClientMessage(message, key) {
 		let decrypted = {};
 		try {
 			const parts = message.split('|');
-			const decipher = new chacha(key, Buffer.from(parts[0], 'base64'), Buffer.from(parts[1], 'base64').reduce((a, b) => a * b));
-			decrypted = JSON.parse(Buffer.from(decipher.decrypt(Buffer.from(parts[2], 'base64'))).toString('utf8').replace(/\0+$/, ''))
+			const keyBytes = (key instanceof Uint8Array) ? key : new Uint8Array(key);
+			const nonce = new Uint8Array(Buffer.from(parts[0], 'base64'));
+			const ct = new Uint8Array(Buffer.from(parts[1], 'base64'));
+			const plain = chacha20poly1305(keyBytes, nonce).decrypt(ct);
+			decrypted = JSON.parse(new TextDecoder().decode(plain))
 		} catch (error) {
 			this.logEvent('decryptClientMessage', error, 'error')
 		}
@@ -736,6 +760,65 @@ class AegisChat {
 	peerIsPq(clientId) {
 		const ch = this.channel[clientId];
 		return !!(ch && ch.pqState === 'active');
+	}
+
+	// ===== H1:身份签名握手包 + 验签 + 带外安全码(TOFU) =====
+	// 握手包格式: xpubHex . idPubB64 . sigB64   (sig = 身份私钥签 xpubHex|channel)
+	async _signedPackage(xpubHex) {
+		const idPub = await getIdentityPublicB64();
+		const msg = new TextEncoder().encode(xpubHex + '|' + this.credentials.channel);
+		const sig = await signB64(msg);
+		return xpubHex + '.' + idPub + '.' + sig
+	}
+
+	// 解析并验签。status: 'verified' 合法 | 'forged' 签名无效(疑似掉包) | 'legacy' 旧客户端无签名 | 'bad' 结构错误
+	async _verifyPackage(pStr) {
+		if (typeof pStr !== 'string') return { xpub: pStr, idPub: null, status: 'bad' };
+		const i1 = pStr.indexOf('.');
+		if (i1 < 0) return { xpub: pStr, idPub: null, status: 'legacy' };
+		const xpub = pStr.slice(0, i1);
+		const rest = pStr.slice(i1 + 1);
+		const i2 = rest.indexOf('.');
+		if (i2 < 0) return { xpub: pStr, idPub: null, status: 'bad' };
+		const idPub = rest.slice(0, i2);
+		const sig = rest.slice(i2 + 1);
+		const msg = new TextEncoder().encode(xpub + '|' + this.credentials.channel);
+		let ok = false;
+		try { ok = await verifyB64(idPub, sig, msg) } catch (e) { ok = false }
+		return { xpub, idPub, status: ok ? 'verified' : 'forged' }
+	}
+
+	_verifiedStore() {
+		try { return JSON.parse(localStorage.getItem('aegis_verified') || '{}') } catch (e) { return {} }
+	}
+
+	// 返回某对端的安全码与验证状态,供 UI 展示
+	async getPeerSafety(clientId) {
+		const ch = this.channel[clientId];
+		if (!ch) return null;
+		if (!ch.peerIdPub) return { idPub: null, verified: false, changed: false, unverified: true };
+		const sn = await safetyNumber(ch.peerIdPub);
+		const rec = this._verifiedStore()[ch.peerIdPub];
+		return {
+			idPub: ch.peerIdPub,
+			safety: sn,
+			verified: !!(rec && rec.verified),
+			changed: !!(rec && rec.safety && rec.safety !== sn),
+			firstSeen: !rec
+		}
+	}
+
+	markPeerVerified(clientId) {
+		const ch = this.channel[clientId];
+		if (!ch || !ch.peerIdPub) return;
+		(async () => {
+			try {
+				const sn = await safetyNumber(ch.peerIdPub);
+				const store = this._verifiedStore();
+				store[ch.peerIdPub] = { safety: sn, verified: true };
+				localStorage.setItem('aegis_verified', JSON.stringify(store))
+			} catch (e) { /* ignore */ }
+		})()
 	}
 
 	// 房间级"仅后量子"开关:开启后本端消息只发给已协商 PQC 的对端,其余显示占位提示(消除经典副本泄露)

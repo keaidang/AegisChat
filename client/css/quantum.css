@@ -129,6 +129,36 @@
 }
 .q-check input { margin-top: 2px; flex: 0 0 auto; }
 .q-check b { color: var(--nc-text, #333); }
+
+/* 安全码大字 */
+.q-safety-num {
+	font-family: ui-monospace, Menlo, Consolas, monospace;
+	font-size: 20px;
+	letter-spacing: 1px;
+	line-height: 1.6;
+	font-weight: 600;
+	color: var(--nc-text, #1f2328);
+	background: var(--nc-surface-2, #f2f4f7);
+	border: 1px solid var(--nc-border, #e2e5e9);
+	border-radius: 10px;
+	padding: 12px;
+	margin: 6px 0 12px;
+	text-align: center;
+	user-select: all;
+	word-break: break-all;
+}
+/* 成员列表的 🛡 按钮 */
+.member-shield {
+	border: none;
+	background: transparent;
+	font-size: 15px;
+	cursor: pointer;
+	padding: 2px 6px;
+	border-radius: 6px;
+	opacity: 0.7;
+	flex: 0 0 auto;
+}
+.member-shield:hover { opacity: 1; background: var(--nc-surface-hover, #f5f5f5); }
 .q-modal-actions {
 	display: flex;
 	gap: 10px;

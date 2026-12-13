@@ -319,6 +319,14 @@ export function createUserItem(user, isMe) {
 	const rawName = user.userName || user.username || user.name || '';
 	const safeUserName = escapeHTML(rawName);
 	div.innerHTML = `<span class="avatar"></span><div class="member-info"><div class="member-name">${safeUserName}${isMe?t('ui.me', ' (me)'):''}</div></div>`;
+	if (!isMe) {
+		const shield = document.createElement('button');
+		shield.className = 'member-shield';
+		shield.title = t('identity.safety_btn', '核对安全码(防中间人)');
+		shield.textContent = '🛡';
+		shield.addEventListener('click', (e) => { e.stopPropagation(); openSafetyModal(user.clientId, rawName); });
+		div.appendChild(shield);
+	}
 	const avatarEl = div.querySelector('.avatar');
 	if (avatarEl) {
 		const svg = createAvatarSVG(rawName);
@@ -853,4 +861,37 @@ export function reportQuantumChange(status) {
 		window.addSystemMsg && window.addSystemMsg(msg);
 	}
 	refreshQuantumUI();
+}
+
+// H1:带外安全码核对(TOFU)。从成员列表的 🛡 按钮进入。
+export async function openSafetyModal(clientId, name) {
+	const chat = getActiveChat();
+	if (!chat || typeof chat.getPeerSafety !== 'function') return;
+	const info = await chat.getPeerSafety(clientId);
+	const safeName = escapeHTML(name || '');
+	if (!info || !info.idPub) {
+		const { overlay, close } = modalShell(`
+			<h1 class="q-modal-head">🛡 安全码</h1>
+			<p class="q-body">成员 <b>${safeName}</b> 使用旧版客户端,未提供身份签名,无法验证。双方升级到最新版后可核对安全码。</p>
+			<div class="q-modal-actions"><button class="q-ok q-btn q-btn-primary">${t('quantum.explain_close', 'Got it')}</button></div>
+		`);
+		overlay.querySelector('.q-ok').onclick = close;
+		return;
+	}
+	let stateLine, stateColor;
+	if (info.changed) { stateLine = '⚠️ 安全码已变化!此前记录与当前不符,连接可能被中间人劫持。'; stateColor = '#b42318'; }
+	else if (info.verified) { stateLine = '✅ 已验证。'; stateColor = '#1a7f37'; }
+	else { stateLine = '未验证:请与对方通过电话/扫码核对下面的数字,一致后点"标记已验证"。'; stateColor = '#9a6700'; }
+	const { overlay, close } = modalShell(`
+		<h1 class="q-modal-head">🛡 与 ${safeName} 的安全码</h1>
+		<div class="q-safety-num">${escapeHTML(info.safety)}</div>
+		<p class="q-body" style="color:${stateColor};">${stateLine}</p>
+		<div class="q-modal-actions">
+			<button class="q-cancel q-btn q-btn-ghost">${t('quantum.cancel', 'Cancel')}</button>
+			${info.verified ? '' : '<button class="q-verify q-btn q-btn-primary">' + t('identity.mark_verified', '标记已验证') + '</button>'}
+		</div>
+	`);
+	overlay.querySelector('.q-cancel').onclick = close;
+	const vb = overlay.querySelector('.q-verify');
+	if (vb) vb.onclick = () => { chat.markPeerVerified(clientId); close(); window.addSystemMsg && window.addSystemMsg(t('identity.verified_done', '已标记该成员身份为已验证。')); };
 }
