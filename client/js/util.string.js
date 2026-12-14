@@ -32,3 +32,12 @@ export function textToHTML(text) {
 		ALLOWED_ATTR: [],     // 不允许任何属性
 	});
 }
+
+// Sanitize SVG markup with DOMPurify (replaces ad-hoc regex stripping)
+// 使用 DOMPurify 净化 SVG 标记（替代不可靠的正则过滤）
+export function sanitizeSVG(svg) {
+	if (typeof svg !== 'string') return '';
+	return DOMPurify.sanitize(svg, {
+		USE_PROFILES: { svg: true, svgFilters: true },
+	});
+}

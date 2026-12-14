@@ -489,10 +489,10 @@ class AegisChat {
 				// 安全:P2-9 bn.js 的 toString('hex') 会剥掉前导零,必须 padStart 补 0。
 				// 原 padEnd(64,'8') 在首字节为 0(概率 1/256)时会把共享秘密最后一字节覆盖成常量 0x88。
 				const _xssHex = this.channel[peerId].keys.derive(this.clientEc.keyFromPublic(pkg.xpub, 'hex').getPublic()).toString('hex').padStart(64, '0').substr(0, 64);
-				// 缓存原始 X25519 秘密(hex),供 PQ 混合密钥派生复用(不参与 password 的 xorHex)
+				// 缓存原始 X25519 秘密(hex),供经典与 PQ 混合密钥派生复用
 				this.channel[peerId].xssHex = _xssHex;
 				this.channel[peerId].peerXpk = pkg.xpub;
-				this.channel[peerId].shared = Buffer.from(this.xorHex(_xssHex, this.credentials.password), 'hex');
+				this.channel[peerId].shared = this._classicKeyFor(this.channel[peerId]);
 				// 安全:v2e 新会话密钥 → 重置接收序号(旧 epoch 的重放消息在新密钥下本就解不开)
 				this.channel[peerId].lastInSeq = 0;
 				this.sendMessage(this.encryptServerMessage({
@@ -550,9 +550,10 @@ class AegisChat {
 			this.quantum.requested &&
 			this.kemImpl &&
 			ch.xssHex &&
+			ch.peerXpk &&
 			this.credentials
 		) {
-			const classicKey = Buffer.from(this.xorHex(ch.xssHex, this.credentials.password), 'hex');
+			const classicKey = this._classicKeyFor(ch);
 			const probe = this.decryptClientMessage(encryptedPayload, classicKey, peerId, ch);
 			if (this.isObject(probe) && (probe.a === 'pq' || probe.a === 'pqct' || probe.a === 'pqok')) {
 				if (ch.pqState === 'downgraded') ch.pqReupgrading = true;
@@ -870,10 +871,10 @@ class AegisChat {
 			const ct = new Uint8Array(Buffer.from(parts[2], 'base64'));
 			const plain = xchacha20poly1305(keyBytes, nonce, this._aadFor(clientId, this.myClientId, type)).decrypt(ct);
 			const obj = JSON.parse(new TextDecoder().decode(plain));
-			// 安全:v2e 重放保护 —— 序号必须严格递增,且时间戳在 ±5 分钟窗口内
-			if (ch && obj && typeof obj.n === 'number') {
-				if (obj.n <= (ch.lastInSeq || 0)) return {};
-				if (typeof obj.ts === 'number' && Math.abs(Date.now() - obj.ts) > 5 * 60 * 1000) return {};
+			// 安全:v2e 重放保护 —— 强制要求严格递增整数序号与 ±5 分钟窗口内的有效时间戳(缺失即拒收)
+			if (ch) {
+				if (!obj || typeof obj.n !== 'number' || !Number.isInteger(obj.n) || obj.n <= (ch.lastInSeq || 0)) return {};
+				if (typeof obj.ts !== 'number' || !Number.isFinite(obj.ts) || Math.abs(Date.now() - obj.ts) > 5 * 60 * 1000) return {};
 				ch.lastInSeq = obj.n;
 			}
 			decrypted = obj
@@ -1043,6 +1044,12 @@ class AegisChat {
 		return this.credentials.channel + '|' + ch.username;
 	}
 
+	// 持久化绑定键使用本机身份公钥加盐哈希,避免在 localStorage 中暴露明文房间哈希与成员昵称
+	_persistedBindingKey(ch, myPub) {
+		if (!ch || !ch.username || !this.credentials || !this.credentials.channel || !myPub) return null;
+		return 'v2:' + sha256('aegis-bind-v2|' + myPub + '|' + this.credentials.channel + '|' + ch.username);
+	}
+
 	// 返回某对端的安全码与验证状态,供 UI 展示(成对:两端算出同一数字)
 	// 安全:同时检查 (1) 已核验公钥记录 aegis_verified / 持久化绑定 aegis_peer_bindings (仅已核验对端跨会话生效)
 	// 与 (2) 当前会话内内存 TOFU 绑定 _sessionPeerBindings,避免匿名/无痕新窗口重用常见昵称时误报中间人。
@@ -1056,7 +1063,19 @@ class AegisChat {
 		const recByPub = Object.prototype.hasOwnProperty.call(store, ch.peerIdPub) ? store[ch.peerIdPub] : null;
 		const persistedBindings = this._bindingStore();
 		const bindKey = this._peerBindingKey(ch);
-		const recPersisted = (bindKey && Object.prototype.hasOwnProperty.call(persistedBindings, bindKey)) ? persistedBindings[bindKey] : null;
+		const hashedKey = this._persistedBindingKey(ch, myPub);
+		let recPersisted = (hashedKey && Object.prototype.hasOwnProperty.call(persistedBindings, hashedKey)) ? persistedBindings[hashedKey] : null;
+		// 兼容旧版明文键名并顺带迁移为加盐哈希键
+		if (!recPersisted && bindKey && Object.prototype.hasOwnProperty.call(persistedBindings, bindKey)) {
+			recPersisted = persistedBindings[bindKey];
+			if (hashedKey) {
+				try {
+					persistedBindings[hashedKey] = recPersisted;
+					delete persistedBindings[bindKey];
+					localStorage.setItem('aegis_peer_bindings', JSON.stringify(persistedBindings));
+				} catch (e) { /* ignore */ }
+			}
+		}
 		if (!this._sessionPeerBindings) this._sessionPeerBindings = Object.create(null);
 		const recSession = (bindKey && Object.prototype.hasOwnProperty.call(this._sessionPeerBindings, bindKey)) ? this._sessionPeerBindings[bindKey] : null;
 
@@ -1093,9 +1112,11 @@ class AegisChat {
 				store[ch.peerIdPub] = { safety: sn, verified: true };
 				localStorage.setItem('aegis_verified', JSON.stringify(store));
 				const bindKey = this._peerBindingKey(ch);
-				if (bindKey) {
+				const hashedKey = this._persistedBindingKey(ch, myPub);
+				if (bindKey && hashedKey) {
 					const bindings = this._bindingStore();
-					bindings[bindKey] = { idPub: ch.peerIdPub, safety: sn, verified: true };
+					bindings[hashedKey] = { idPub: ch.peerIdPub, safety: sn, verified: true };
+					if (Object.prototype.hasOwnProperty.call(bindings, bindKey)) delete bindings[bindKey];
 					localStorage.setItem('aegis_peer_bindings', JSON.stringify(bindings));
 					if (!this._sessionPeerBindings) this._sessionPeerBindings = Object.create(null);
 					this._sessionPeerBindings[bindKey] = { idPub: ch.peerIdPub, safety: sn, verified: true };
@@ -1112,10 +1133,7 @@ class AegisChat {
 			return { ok: false, reason: 'pqonly_off_requires_local_authorization', pqOnly: this.quantum.pqOnly }
 		}
 		this.quantum.pqOnly = !!on;
-		try {
-			// 三态:'1' 强制开 / '0' 用户显式关 / 缺省=默认强制开
-			localStorage.setItem(this._pqIntentKey() + '_only', on ? '1' : '0');
-		} catch (e) { /* ignore */ }
+		// 严格会话级生效,不向 localStorage 写入含房间哈希的键名
 		this.emitQuantum({ phase: 'pqonly' });
 		return { ok: true, pqOnly: this.quantum.pqOnly }
 	}
@@ -1195,12 +1213,12 @@ class AegisChat {
 		return { ok: true }
 	}
 
-	// 把已切换到 PQ 的会话回退为经典密钥(从原始 X25519 秘密 + 房间密码重新派生),不中断连接。
+	// 把已切换到 PQ 的会话回退为经典密钥(从原始 X25519 秘密 + 房间密码经 HKDF 重新派生),不中断连接。
 	revertPq() {
 		for (const clientId in this.channel) {
 			const ch = this.channel[clientId];
-			if (ch.xssHex) {
-				ch.shared = Buffer.from(this.xorHex(ch.xssHex, this.credentials.password), 'hex');
+			if (ch.xssHex && ch.peerXpk) {
+				ch.shared = this._classicKeyFor(ch);
 			}
 			if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
 			ch.pqState = null;
@@ -1304,6 +1322,16 @@ class AegisChat {
 		return Buffer.from(hkdf(new Uint8Array(ch.pqKey), zero, 'aegis-pq-confirm|' + sid + '|' + kemSid, 32))
 	}
 
+	// 安全:经典会话密钥统一经 HKDF-SHA256 派生,绑定房间哈希(salt)、双方 X25519 公钥(sid)与房间口令因子
+	_classicKeyFor(ch) {
+		const myXpk = ch.keys.getPublic('hex');
+		const sid = [myXpk, ch.peerXpk].sort().join(':');
+		const xss = new Uint8Array(Buffer.from(ch.xssHex, 'hex'));
+		const pw = new Uint8Array(Buffer.from(this.credentials.password, 'hex'));
+		const salt = new Uint8Array(Buffer.from(this.credentials.channel, 'hex'));
+		return Buffer.from(hkdf(concat(xss, pw), salt, 'aegis-classic-v2|' + sid, 32));
+	}
+
 	// 用双方 X25519 公钥对(两端可见、排序一致)构成域分离 sid;混入原始 X25519 秘密 + 两个方向 KEM 秘密(规范化排序)
 	_pqKeyFor(ch) {
 		const myXpk = ch.keys.getPublic('hex');
@@ -1327,9 +1355,9 @@ class AegisChat {
 		if (
 			(ch.pqState === 'downgraded' || ch.pqReupgrading) &&
 			obj && (obj.a === 'pq' || obj.a === 'pqct' || obj.a === 'pqok') &&
-			ch.xssHex && this.credentials
+			ch.xssHex && ch.peerXpk && this.credentials
 		) {
-			key = Buffer.from(this.xorHex(ch.xssHex, this.credentials.password), 'hex');
+			key = this._classicKeyFor(ch);
 		}
 		this.sendMessage(this.encryptServerMessage({
 			a: 'c',
@@ -1531,8 +1559,8 @@ class AegisChat {
 					return
 				}
 				// 对端降级且本端也已本地授权关闭 → 同步回退到经典密钥,保持两端一致
-				if (ch.xssHex) {
-					ch.shared = Buffer.from(this.xorHex(ch.xssHex, this.credentials.password), 'hex');
+				if (ch.xssHex && ch.peerXpk) {
+					ch.shared = this._classicKeyFor(ch);
 				}
 				if (ch.pqRetry) { clearInterval(ch.pqRetry); ch.pqRetry = null }
 				ch.pqState = null;
@@ -1557,10 +1585,12 @@ class AegisChat {
 
 if (typeof window !== 'undefined') {
 	window.AegisChat = AegisChat
-	// 独立诊断:控制台直接输入 __aegisPqTest() 即可跑一次 ML-KEM 自检并打印结果,无需进房间
-	window.__aegisPqTest = async () => {
-		const r = await ensureKem();
-		console.log('[pq] __aegisPqTest result =', r);
-		return r
+	// 独立诊断:仅在 URL 带 ?debug 调试模式时挂载 __aegisPqTest(),避免生产环境暴露全局辅助函数
+	if (typeof location !== 'undefined' && /[?&]debug(&|=)/.test(location.search + '&')) {
+		window.__aegisPqTest = async () => {
+			const r = await ensureKem();
+			console.log('[pq] __aegisPqTest result =', r);
+			return r
+		}
 	}
 }

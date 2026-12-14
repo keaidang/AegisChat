@@ -9,7 +9,8 @@ import {
 } from './room.js';
 import {
 	escapeHTML,
-	textToHTML
+	textToHTML,
+	sanitizeSVG
 } from './util.string.js';
 import {
 	$,
@@ -210,8 +211,7 @@ export function addOtherMsg(msg, userName = '', avatar = '', isHistory = false, 
 	const svg = createAvatarSVG(userName);
 	const avatarEl = $('.avatar', bubbleWrap);
 	if (avatarEl) {
-		const cleanSvg = svg.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
-		avatarEl.innerHTML = cleanSvg
+		avatarEl.innerHTML = sanitizeSVG(svg)
 	}
 	chatArea.appendChild(bubbleWrap);
 	chatArea.scrollTop = chatArea.scrollHeight;

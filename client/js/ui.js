@@ -11,7 +11,8 @@ import {
 	exitRoom
 } from './room.js';
 import {
-	escapeHTML
+	escapeHTML,
+	sanitizeSVG
 } from './util.string.js';
 import {
 	$id
@@ -460,8 +461,7 @@ export function createUserItem(user, isMe) {
 	const avatarEl = div.querySelector('.avatar');
 	if (avatarEl) {
 		const svg = createAvatarSVG(rawName);
-		const cleanSvg = svg.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
-		avatarEl.innerHTML = cleanSvg
+		avatarEl.innerHTML = sanitizeSVG(svg)
 	}
 	if (!isMe) {
 		div.onclick = () => togglePrivateChat(user.clientId, safeUserName)

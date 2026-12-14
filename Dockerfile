@@ -1,6 +1,6 @@
-# Use a Node.js 18 Alpine base image for the backend builder
-# 使用 Node.js 18 Alpine 基础镜像作为后端构建器
-FROM node:18-alpine AS backend-builder
+# Use a Node.js 22 LTS Alpine base image for the backend builder
+# 使用 Node.js 22 LTS Alpine 基础镜像作为后端构建器
+FROM node:22-alpine AS backend-builder
 
 WORKDIR /app
 
@@ -17,7 +17,7 @@ COPY server/server.js ./server/
 
 # Frontend build stage
 # 前端构建阶段
-FROM node:18-alpine AS frontend-builder
+FROM node:22-alpine AS frontend-builder
 
 WORKDIR /app
 
@@ -39,14 +39,14 @@ RUN npm run build:docker
 
 # Second stage: Minimal image
 # 第二阶段：极小镜像
-FROM alpine:3.16
+FROM alpine:3.21
 
-# Install minimal Node.js and Nginx
-# 安装最小化版本的 Node.js 和 Nginx
-RUN apk add --no-cache nodejs nginx && \
-    mkdir -p /app/server /app/client /run/nginx && \
-    # Clean up apk cache
-    # 清理 apk 缓存
+# Install minimal Node.js, Nginx, and libcap (for non-root port 80 binding)
+# 安装最小化版本的 Node.js、Nginx 与 libcap（支持非 root 绑定 80 端口）
+RUN apk add --no-cache nodejs nginx libcap && \
+    addgroup -S aegis && adduser -S -G aegis aegis && \
+    mkdir -p /app/server /app/client /run/nginx /var/lib/nginx/tmp /var/log/nginx && \
+    setcap 'cap_net_bind_service=+ep' /usr/sbin/nginx && \
     rm -rf /var/cache/apk/*
 
 # Copy server files and static files
@@ -62,6 +62,7 @@ COPY --from=frontend-builder /app/dist/ /app/client/
 RUN cat > /etc/nginx/nginx.conf <<'EOF'
 worker_processes 1;
 worker_rlimit_nofile 512;
+pid /tmp/nginx.pid;
 events { 
     worker_connections 128; 
     multi_accept off;
@@ -69,6 +70,11 @@ events {
 http {
     include       mime.types;
     default_type  application/octet-stream;
+    client_body_temp_path /tmp/client_temp;
+    proxy_temp_path       /tmp/proxy_temp;
+    fastcgi_temp_path     /tmp/fastcgi_temp;
+    uwsgi_temp_path       /tmp/uwsgi_temp;
+    scgi_temp_path        /tmp/scgi_temp;
     
     # Optimization settings
     # 优化设置
@@ -136,11 +142,12 @@ http {
 }
 EOF
 
+RUN chown -R aegis:aegis /app /run/nginx /var/lib/nginx /var/log/nginx
+
+USER aegis
+
 EXPOSE 80
 
-# Set low memory environment variables and remove unsupported options
-# 设置低内存环境变量，去除不支持的选项
-
-# Run in the foreground and combine commands to reduce the number of processes
-# 使用前台运行并合并命令减少进程数
+# Run in the foreground as non-root user
+# 以非 root 用户在前台运行
 CMD ["sh", "-c", "node --expose-gc --unhandled-rejections=strict /app/server/server.js & nginx -g 'daemon off;'"]

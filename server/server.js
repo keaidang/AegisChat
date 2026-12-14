@@ -39,7 +39,9 @@ const generateRSAKeyPair = () => {
 	}
 };
 
-const keyPair = generateRSAKeyPair();
+const KEY_ROTATION_MS = 24 * 60 * 60 * 1000;
+let keyPair = generateRSAKeyPair();
+let keyCreatedAt = Date.now();
 console.log('RSA key pair generated successfully');
 
 const config = {
@@ -62,7 +64,9 @@ const RATE_BURST = 120;
 const wss = new ws.Server({
 	host: config.wsHost,
 	port: config.wsPort,
-	perMessageDeflate: false
+	perMessageDeflate: false,
+	// 安全:前置帧载荷上限,在 ws 完整缓冲超大帧前直接拒绝,防止内存 OOM DoS
+	maxPayload: MAX_MSG_BYTES
 });
 
 console.log('server started', config.wsHost, config.wsPort);
@@ -98,22 +102,7 @@ wss.on('connection', (connection, request) => {
 	}
 
 
-	const seenThreshold = (getTime() - config.seenTimeout);
-
-	for (
-		const clientId in clients
-	) {
-		if (
-			clients[clientId].seen < seenThreshold
-		) {
-			try {
-				logEvent('connection-seen', clientId, 'debug');
-				clients[clientId].connection.terminate();
-			} catch (error) {
-				logEvent('connection-seen', error, 'error');
-			}
-		}
-	}
+	cleanupStaleConnections();
 
 
 	const clientId = generateClientId();
@@ -613,6 +602,38 @@ const isObject = (value) => {
 		false
 	);
 };
+
+// 安全:独立定时回收超时僵尸连接并在空闲超过 24h 时轮换临时 RSA 密钥(避免打满 MAX_CLIENTS 后永不触发清理)
+const cleanupStaleConnections = () => {
+	const seenThreshold = getTime() - config.seenTimeout;
+	for (const clientId in clients) {
+		if (clients[clientId].seen < seenThreshold) {
+			try {
+				logEvent('connection-seen', clientId, 'debug');
+				clients[clientId].connection.terminate();
+			} catch (error) {
+				logEvent('connection-seen', error, 'error');
+			}
+		}
+	}
+	if (
+		Date.now() - keyCreatedAt > KEY_ROTATION_MS &&
+		Object.keys(clients).length === 0 &&
+		Object.keys(channels).length === 0
+	) {
+		try {
+			keyPair = generateRSAKeyPair();
+			keyCreatedAt = Date.now();
+			config.rsaPrivate = keyPair.rsaPrivate;
+			config.rsaPublic = keyPair.rsaPublic;
+			logEvent('rsa-rotation', 'rotated ephemeral RSA key pair', 'info');
+		} catch (error) {
+			logEvent('rsa-rotation', error, 'error');
+		}
+	}
+};
+
+setInterval(cleanupStaleConnections, 15000);
 
 setInterval(() => {
 	if (global.gc) {

@@ -16,7 +16,8 @@ import {
 	refreshQuantumUI
 } from './ui.js';
 import {
-	escapeHTML
+	escapeHTML,
+	sanitizeSVG
 } from './util.string.js';
 import {
 	$id,
@@ -71,8 +72,7 @@ export function setSidebarAvatar(userName) {
 	const svg = createAvatarSVG(userName);
 	const el = $id('sidebar-user-avatar');
 	if (el) {
-		const cleanSvg = svg.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
-		el.innerHTML = cleanSvg
+		el.innerHTML = sanitizeSVG(svg)
 	}
 }
 
