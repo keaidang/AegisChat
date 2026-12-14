@@ -7,7 +7,6 @@ const LANGUAGES = {
 	en: {
 		code: 'en',
 		name: 'English',
-		flag: '🇺🇸',
 		translations: {
 			// Meta tags for SEO
 			'meta.description': 'AegisChat - True end-to-end encrypted chat system, no database, all messages encrypted locally, server only relays encrypted data, supports Cloudflare Workers, Docker, self-hosting and local development.',
@@ -38,6 +37,10 @@ const LANGUAGES = {
 			'ui.quick_encrypted': 'Quick Start (Encrypted)',
 			'ui.quick_appointment': '📅 Book a Room (QR)',
 			'ui.link_copied': 'Encrypted room link copied — share it so others can join',
+			'ui.tagline_prefix': 'End-to-End Encrypted · Burn After Reading · Optional',
+			'ui.tagline_pqc': 'Post-Quantum (PQC)',
+			'ui.status_line': '[E2EE] Zero-Knowledge Blind Relay · Ephemeral · ML-KEM-768',
+			'ui.source_audit': 'Source Audit',
 			// Post-quantum mode
 			'quantum.menu_enable': 'Enable post-quantum encryption',
 			'quantum.menu_disable': 'Disable post-quantum mode',
@@ -227,7 +230,6 @@ const LANGUAGES = {
 	zh: {
 		code: 'zh',
 		name: '中文',
-		flag: '🇨🇳',
 		translations: {
 			// Meta tags for SEO
 			'meta.description': 'AegisChat - 真正的端到端加密聊天系统，无数据库，所有消息本地加密，服务器仅做加密数据中转，支持 Cloudflare Workers、Docker、自托管和本地开发。',
@@ -258,6 +260,10 @@ const LANGUAGES = {
 			'ui.quick_encrypted': '快速开始（加密）',
 			'ui.quick_appointment': '📅 预约房间（生成二维码）',
 			'ui.link_copied': '加密房间链接已复制,发给朋友即可加入',
+			'ui.tagline_prefix': '端到端加密 · 阅后即焚 · 可选',
+			'ui.tagline_pqc': '后量子加密(PQC)',
+			'ui.status_line': '[E2EE] 零知识盲中继 · 阅后即焚 · ML-KEM-768',
+			'ui.source_audit': '开源审计',
 			// 后量子模式
 			'quantum.menu_enable': '开启后量子加密',
 			'quantum.menu_disable': '关闭后量子模式',
@@ -494,8 +500,7 @@ export function getCurrentLanguage() {
 export function getAvailableLanguages() {
 	return Object.keys(LANGUAGES).map(code => ({
 		code,
-		name: LANGUAGES[code].name,
-		flag: LANGUAGES[code].flag
+		name: LANGUAGES[code].name
 	}));
 }
 
@@ -513,18 +518,31 @@ export function initI18n(settings) {
 }
 
 // Detect browser language and return supported language code
-// 检测浏览器语言并返回支持的语言代码
+// 检测浏览器全局语言并返回支持的语言代码（简体/繁体等中文变体均匹配中文，英文及其他语种默认英文）
 function detectBrowserLanguage() {
-	const navigatorLang = navigator.language || navigator.userLanguage || 'en';
-	
-	// Extract language code (e.g., 'zh-CN' -> 'zh', 'en-US' -> 'en')
-	const langCode = navigatorLang.split('-')[0].toLowerCase();
-	
-	// Check if we support this language
-	if (LANGUAGES[langCode]) {
-		return langCode;
+	const candidates = [];
+	if (typeof navigator !== 'undefined') {
+		if (Array.isArray(navigator.languages) && navigator.languages.length > 0) {
+			candidates.push(...navigator.languages);
+		}
+		if (navigator.language) candidates.push(navigator.language);
+		if (navigator.userLanguage) candidates.push(navigator.userLanguage);
+		if (navigator.browserLanguage) candidates.push(navigator.browserLanguage);
 	}
-	
+
+	for (const raw of candidates) {
+		if (typeof raw !== 'string' || !raw.trim()) continue;
+		const normalized = raw.trim().toLowerCase().replace(/_/g, '-');
+		const primary = normalized.split('-')[0];
+		// 匹配简体中文、繁体中文及各类中文地区/方言标签（zh-CN / zh-TW / zh-HK / zh-MO / zh-SG / zh-Hans / zh-Hant / cmn / yue / wuu）
+		if (primary === 'zh' || primary === 'cmn' || primary === 'yue' || primary === 'wuu') {
+			return 'zh';
+		}
+		if (primary === 'en') {
+			return 'en';
+		}
+	}
+
 	// Default fallback to English
 	return 'en';
 }

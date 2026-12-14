@@ -147,8 +147,8 @@ function setupSettingsPanel() {
 				</div>
 				<div class="language-selector">
 					<select id="settings-language" class="language-select">
-						<option value="en" ${currentLang === 'en' ? 'selected' : ''}>🇺🇸 English</option>
-						<option value="zh" ${currentLang === 'zh' ? 'selected' : ''}>🇨🇳 中文</option>
+						<option value="en" ${currentLang === 'en' ? 'selected' : ''}>English</option>
+						<option value="zh" ${currentLang === 'zh' ? 'selected' : ''}>中文</option>
 					</select>
 				</div>
 			</div>
