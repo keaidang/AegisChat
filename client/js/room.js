@@ -20,7 +20,8 @@ import {
 	renderUserList,
 	reportQuantumChange,
 	refreshQuantumUI,
-	updateBurnButtonUI
+	updateBurnButtonUI,
+	showBurnHintOnce
 } from './ui.js';
 import {
 	purgeFileTransfers
@@ -231,7 +232,8 @@ export function joinRoom(userName, roomName, password, modal = null, onResult) {
 				onResult(true)
 			}
 			if (activeRoomIndex === curIdx) {
-				addSystemMsg(t('system.secured', 'connection secured'))
+				addSystemMsg(t('system.secured', 'connection secured'));
+				showBurnHintOnce();
 			}
 		},
 		onClientSecured: (user) => { const i = getIdx(); if (i >= 0) handleClientSecured(i, user); },

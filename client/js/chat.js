@@ -453,7 +453,10 @@ export function updateChatInputStyle() {
 	} else {
 		removeClass(chatInputArea, 'private-mode');
 		removeClass(inputMessageInput, 'private-mode');
-		placeholder.textContent = t('ui.message', 'Message')
+		const ttl = (rd && rd.burnTtl > 0) ? rd.burnTtl : 0;
+		placeholder.textContent = ttl > 0
+			? t('burn.placeholder_active', '🔥 {sec}s 阅后即焚 · 输入消息').replace('{sec}', String(ttl))
+			: t('burn.placeholder_hint', '输入消息 · 长按发送设倒计时');
 	}
 	const html = inputMessageInput.innerHTML.replace(/<br\s*\/?>(\s*)?/gi, '').replace(/&nbsp;/g, '').replace(/\u200B/g, '').trim();
 	placeholder.style.opacity = (html === '') ? '1' : '0'

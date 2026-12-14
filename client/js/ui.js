@@ -917,13 +917,43 @@ export function injectRecallControl() {
 }
 
 // 更新发送按钮上的阅后即焚 TTL 状态徽标与提示(切房/切换语言时同步关闭已打开的浮层)
+let burnHintTimer = null;
+let burnHintShown = false;
+
+export function hideBurnHint() {
+	if (burnHintTimer) {
+		clearTimeout(burnHintTimer);
+		burnHintTimer = null;
+	}
+	const tip = document.getElementById('burn-hold-hint');
+	if (tip) tip.remove();
+}
+
+// 首次进入房间时在发送按钮上方弹出一次轻量引导气泡(6 秒后或交互时自动消失)
+export function showBurnHintOnce() {
+	if (burnHintShown) return;
+	burnHintShown = true;
+	const host = document.querySelector('.chat-input-area');
+	if (!host) return;
+	hideBurnHint();
+	const tip = document.createElement('div');
+	tip.id = 'burn-hold-hint';
+	tip.className = 'burn-hold-hint';
+	tip.textContent = t('burn.hold_tip', '🔥 长按发送设 1-10s 阅后即焚');
+	tip.addEventListener('click', hideBurnHint);
+	host.appendChild(tip);
+	burnHintTimer = setTimeout(hideBurnHint, 6000);
+}
+
 export function updateBurnButtonUI() {
 	closeBurnPopover();
 	const sendBtn = document.querySelector('.send-message-btn');
 	const pill = document.getElementById('send-burn-pill');
 	const ttl = getRoomBurnTtl();
 	if (sendBtn) {
+		const tipText = t('burn.hold_tip', '🔥 长按发送设 1-10s 阅后即焚');
 		sendBtn.title = t('burn.send_tooltip', 'Click to send · Hold for 1-10s burn timer');
+		sendBtn.setAttribute('data-burn-tip', tipText);
 		sendBtn.classList.toggle('burn-active', ttl > 0);
 	}
 	if (pill) {
@@ -935,6 +965,7 @@ export function updateBurnButtonUI() {
 			pill.style.display = 'none';
 		}
 	}
+	updateChatInputStyle();
 }
 
 let burnPopoverEl = null;
@@ -952,6 +983,7 @@ function closeBurnPopover() {
 }
 
 function openBurnPopover() {
+	hideBurnHint();
 	closeBurnPopover();
 	const host = document.querySelector('.chat-input-area');
 	if (!host) return;
@@ -1056,6 +1088,7 @@ export function setupSendBurnControl(sendButton, onSend) {
 			e.stopPropagation();
 			return;
 		}
+		hideBurnHint();
 		closeBurnPopover();
 		onSend();
 	});
