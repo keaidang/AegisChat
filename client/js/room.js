@@ -104,48 +104,54 @@ export function joinRoom(userName, roomName, password, modal = null, onResult) {
 	newRd.myUserName = userName;
 	newRd.password = password;
 	roomsData.push(newRd);
-	const idx = roomsData.length - 1;
-	switchRoom(idx);
+	const getIdx = () => roomsData.indexOf(newRd);
+	switchRoom(getIdx());
 	const sidebarUsername = $id('sidebar-username');
 	if (sidebarUsername) sidebarUsername.textContent = userName;
 	setSidebarAvatar(userName);
 	let closed = false;
 	const callbacks = {
 		onServerClosed: () => {
-			setStatus('Node connection closed');
+			console.warn('[room] Node connection closed');
 			if (onResult && !closed) {
 				closed = true;
 				onResult(false)
 			}
-		},		onServerSecured: () => {
+		},
+		onServerSecured: () => {
+			const curIdx = getIdx();
+			if (curIdx < 0) return;
 			if (modal) modal.remove();
 			else {
 				const loginContainer = $id('login-container');
 				if (loginContainer) loginContainer.style.display = 'none';
 				const chatContainer = $id('chat-container');
 				if (chatContainer) chatContainer.style.display = '';
-				
-
 			}
 			if (onResult && !closed) {
 				closed = true;
 				onResult(true)
 			}
-			addSystemMsg(t('system.secured', 'connection secured'))
+			if (activeRoomIndex === curIdx) {
+				addSystemMsg(t('system.secured', 'connection secured'))
+			}
 		},
-		onClientSecured: (user) => handleClientSecured(idx, user),
-		onClientList: (list, selfId) => handleClientList(idx, list, selfId),
-		onClientLeft: (clientId) => handleClientLeft(idx, clientId),
-		onClientMessage: (msg) => handleClientMessage(idx, msg),
-		onQuantumChange: (st) => handleQuantumChange(idx, st),
-		onPeerPqRequest: (clientId) => handlePeerPqRequest(idx, clientId),
-		onIdentityWarning: (clientId, kind) => handleIdentityWarning(idx, clientId, kind),
+		onClientSecured: (user) => { const i = getIdx(); if (i >= 0) handleClientSecured(i, user); },
+		onClientList: (list, selfId) => { const i = getIdx(); if (i >= 0) handleClientList(i, list, selfId); },
+		onClientLeft: (clientId) => { const i = getIdx(); if (i >= 0) handleClientLeft(i, clientId); },
+		onClientMessage: (msg) => { const i = getIdx(); if (i >= 0) handleClientMessage(i, msg); },
+		onQuantumChange: (st) => { const i = getIdx(); if (i >= 0) handleQuantumChange(i, st); },
+		onPeerPqRequest: (clientId) => { const i = getIdx(); if (i >= 0) handlePeerPqRequest(i, clientId); },
+		onIdentityWarning: (clientId, kind) => { const i = getIdx(); if (i >= 0) handleIdentityWarning(i, clientId, kind); },
 		onServerKeyChanged: () => {
-			window.addSystemMsg && window.addSystemMsg('⚠️ 中继服务器的签名公钥发生变更。若你未预期此变更，可能存在中间人，请通过可信渠道核实。');
+			const curIdx = getIdx();
+			if (curIdx >= 0 && activeRoomIndex === curIdx) {
+				window.addSystemMsg && window.addSystemMsg('⚠️ 中继服务器的签名公钥发生变更。若你未预期此变更，可能存在中间人，请通过可信渠道核实。');
+			}
 		}
 	};
 	const chatInst = new window.AegisChat(window.config, callbacks);
-	roomsData[idx].chat = chatInst
+	newRd.chat = chatInst
 	// 安全:v2g setCredentials 现在是异步(慢 KDF),必须等其完成再 connect,
 	// 否则 connect() 因 credentials 未就绪直接返回 false。
 	chatInst.setCredentials(userName, roomName, password).then((ok) => {
@@ -314,19 +320,14 @@ export function handleClientMessage(idx, msg) {
 			}
 		}
 
-		// Part 2: Handle UI interaction (rendering in active room, or unread count in inactive room)
-		if (activeRoomIndex === idx) {
-			// If it's the active room, delegate to util.file.js to handle UI and file transfer state.
-			// This applies to all file-related messages (file_start, file_volume, file_end, etc.)
-			if (window.handleFileMessage) {
-				window.handleFileMessage(msg.data, msgType.includes('_private'));
-			}
-		} else {
-			// If it's not the active room, only increment unread count for 'file_start' messages.
-			if (msgType === 'file_start' || msgType === 'file_start_private') {
-				newRd.unreadCount = (newRd.unreadCount || 0) + 1;
-				renderRooms(activeRoomIndex);
-			}
+		// Part 2: 始终接收并缓存文件分片，仅在当前激活房间时渲染气泡(防止后台房间丢分片且不污染当前房间 DOM)
+		const isActive = (activeRoomIndex === idx);
+		if (window.handleFileMessage) {
+			window.handleFileMessage(msg.data, msgType.includes('_private'), isActive);
+		}
+		if (!isActive && (msgType === 'file_start' || msgType === 'file_start_private')) {
+			newRd.unreadCount = (newRd.unreadCount || 0) + 1;
+			renderRooms(activeRoomIndex);
 		}
 		return; // File messages are fully handled.
 	}
@@ -382,8 +383,8 @@ export function handlePeerPqRequest(idx, clientId) {
 	const user = rd.userMap && rd.userMap[clientId];
 	const name = user ? (user.userName || user.username || user.name || t('ui.anonymous', 'Anonymous')) : t('ui.anonymous', 'Anonymous');
 	const msg = t('quantum.peer_request', '{name} 正在请求后量子模式,你可点击右上角 🛡 开启升级。').replace('{name}', name);
-	rd.messages.push({ type: 'system', text: msg });
-	window.addSystemMsg && window.addSystemMsg(msg);
+	rd.messages.push({ type: 'system', text: msg, timestamp: Date.now() });
+	window.addSystemMsg && window.addSystemMsg(msg, true);
 }
 
 // Handle quantum negotiation change for a room

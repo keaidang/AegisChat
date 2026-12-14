@@ -250,7 +250,7 @@ export function updateChatInputStyle() {
 	if (!chatInputArea || !placeholder || !inputMessageInput) return;	if (rd && rd.privateChatTargetId) {
 		addClass(chatInputArea, 'private-mode');
 		addClass(inputMessageInput, 'private-mode');
-		placeholder.textContent = `${t('ui.private_message_to', 'Private Message to')} ${escapeHTML(rd.privateChatTargetName)}`
+		placeholder.textContent = `${t('ui.private_message_to', 'Private Message to')} ${rd.privateChatTargetName}`
 	} else {
 		removeClass(chatInputArea, 'private-mode');
 		removeClass(inputMessageInput, 'private-mode');
@@ -293,9 +293,16 @@ export function showImageModal(src) {
 	}, `<div class="img-modal-blur"></div><div class="img-modal-content img-modal-content-overflow"><img class="img-modal-img" alt=""/><span class="img-modal-close">&times;</span></div>`);
 	modal.querySelector('img.img-modal-img').src = cleanSrc;
 	document.body.appendChild(modal);
-	on($('.img-modal-close', modal), 'click', () => modal.remove());
+	let closed = false;
+	const closeModal = () => {
+		if (closed) return;
+		closed = true;
+		cleanup();
+		modal.remove();
+	};
+	on($('.img-modal-close', modal), 'click', closeModal);
 	on(modal, 'click', (e) => {
-		if (e.target === modal) modal.remove()
+		if (e.target === modal) closeModal()
 	});
 	const img = $('img', modal);
 	let scale = 1;
@@ -361,8 +368,6 @@ export function showImageModal(src) {
 		off(window, 'mouseup', onMouseUp);
 		document.body.style.userSelect = ''
 	};
-	on(modal, 'remove', cleanup);
-	on($('.img-modal-close', modal), 'click', cleanup);
 	updateTransform()
 }
 
@@ -418,8 +423,8 @@ function renderFileMessage(fileData, isSender) {
 		// 发送方历史消息，不显示状态和下载按钮
 		downloadBtnStyle = 'display: none;';
 	} else {
-		// 接收方历史消息，直接显示下载按钮（带动画效果）
-		downloadBtnStyle = 'display: flex;';
+		// 传输记录已释放或不存在时不显示失效的下载按钮
+		downloadBtnStyle = 'display: none;';
 	}
 	// Different icon for archives vs single files
 	const fileIcon = isArchive ? '📦' : '📄';

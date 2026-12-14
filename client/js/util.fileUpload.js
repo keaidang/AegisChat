@@ -11,6 +11,7 @@ import {
 } from './util.dom.js';
 import { formatFileSize } from './util.file.js';
 import { t } from './util.i18n.js';
+import { escapeHTML } from './util.string.js';
 
 // File upload modal state
 // 文件上传模态框状态
@@ -79,7 +80,7 @@ function updateModalTexts() {
 	
 	// Update summary if files are selected
 	if (selectedFiles.size > 0) {
-		updateFileListDisplay();
+		updateFileList();
 	}
 }
 
@@ -200,10 +201,6 @@ function setupModalEvents() {
 
 	// Send files
 	on(sendBtn, 'click', handleSendFiles);
-
-	// Prevent default drag behaviors on document
-	on(document, 'dragover', (e) => e.preventDefault());
-	on(document, 'drop', (e) => e.preventDefault());
 }
 
 // Handle file input change
@@ -292,15 +289,17 @@ function updateFileList() {
 	fileList.innerHTML = '';
 	
 	for (const [fileId, file] of selectedFiles) {
+		const safeName = escapeHTML(file.name);
+		const safeId = escapeHTML(fileId);
 		const fileItem = createElement('div', {
 			class: 'file-item',
 			'data-file-id': fileId
 		}, `
 			<div class="file-item-info">
-				<div class="file-item-name" title="${file.name}">${file.name}</div>
+				<div class="file-item-name" title="${safeName}">${safeName}</div>
 				<div class="file-item-size">${formatFileSize(file.size)}</div>
 			</div>
-			<button class="file-item-remove" type="button" data-file-id="${fileId}">&times;</button>
+			<button class="file-item-remove" type="button" data-file-id="${safeId}">&times;</button>
 		`);
 		
 		fileList.appendChild(fileItem);
@@ -316,7 +315,7 @@ function updateFileList() {
 	const summaryText = t('file.files_selected', '{count} files selected, {size} total')
 		.replace('{count}', selectedFiles.size)
 		.replace('{size}', formatFileSize(totalSize));
-	fileListSummary.innerHTML = summaryText;
+	fileListSummary.textContent = summaryText;
 }
 
 // Update send button state

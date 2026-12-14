@@ -639,12 +639,12 @@ function updateFileProgress(fileId) {
 
 // Handle incoming file messages
 // 处理接收到的文件消息
-export function handleFileMessage(message, isPrivate = false) {
+export function handleFileMessage(message, isPrivate = false, isActiveRoom = true) {
 	const { type, fileId, userName } = message;
 	
 	switch (type) {
 		case 'file_start':
-			handleFileStart(message, isPrivate);
+			handleFileStart(message, isPrivate, isActiveRoom);
 			break;
 		case 'file_volume':
 			handleFileVolume(message);
@@ -657,7 +657,7 @@ export function handleFileMessage(message, isPrivate = false) {
 
 // Handle file start message
 // 处理文件开始消息
-function handleFileStart(message, isPrivate) {
+function handleFileStart(message, isPrivate, isActiveRoom = true) {
 	const { fileId, fileName, originalSize, compressedSize, totalVolumes, originalHash, archiveHash, fileCount, fileManifest, isArchive, userName } = message;
 
 	// 安全:Phase1-A2 全部字段来自对端,必须校验后再分配内存
@@ -700,8 +700,8 @@ function handleFileStart(message, isPrivate) {
 
 	window.fileTransfers.set(fileId, fileTransfer);
 	
-	// 添加文件消息到聊天
-	if (window.addOtherMsg) {
+	// 仅在当前激活房间时向聊天区渲染文件卡片(后台房间切回时由 renderChatArea 统一渲染)
+	if (isActiveRoom && window.addOtherMsg) {
 		let displayData;
 		if (isArchive) {
 			displayData = {

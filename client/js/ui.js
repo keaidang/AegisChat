@@ -314,9 +314,15 @@ export function renderMainHeader() {
 	injectQuantumControl()
 }
 
+let mobileUiAbort = null;
+let moreMenuAbort = null;
+
 // Setup mobile UI event handlers
 // 设置移动端 UI 事件处理
 export function setupMobileUIHandlers() {
+	if (mobileUiAbort) { try { mobileUiAbort.abort(); } catch (e) { /* ignore */ } }
+	mobileUiAbort = new AbortController();
+	const signal = mobileUiAbort.signal;
 	const sidebar = document.getElementById('sidebar');
 	const rightbar = document.getElementById('rightbar');
 	const settingsSidebar = document.getElementById('settings-sidebar');
@@ -343,7 +349,7 @@ export function setupMobileUIHandlers() {
 		}
 	}
 	updateMobileBtnDisplay();
-	window.addEventListener('resize', updateMobileBtnDisplay);
+	window.addEventListener('resize', updateMobileBtnDisplay, { signal });
 	if (mobileMenuBtn && sidebar && sidebarMask) {
 		mobileMenuBtn.onclick = function(e) {
 			e.stopPropagation();
@@ -413,7 +419,7 @@ export function setupMobileUIHandlers() {
 				}
 			}
 		}
-	})
+	}, { signal })
 }
 
 // Render the user/member list
@@ -464,7 +470,7 @@ export function createUserItem(user, isMe) {
 		avatarEl.innerHTML = sanitizeSVG(svg)
 	}
 	if (!isMe) {
-		div.onclick = () => togglePrivateChat(user.clientId, safeUserName)
+		div.onclick = () => togglePrivateChat(user.clientId, rawName)
 	}
 	return div
 }
@@ -472,6 +478,9 @@ export function createUserItem(user, isMe) {
 // Setup the 'more' button menu
 // 设置"更多"按钮菜单
 export function setupMoreBtnMenu() {
+	if (moreMenuAbort) { try { moreMenuAbort.abort(); } catch (e) { /* ignore */ } }
+	moreMenuAbort = new AbortController();
+	const signal = moreMenuAbort.signal;
 	const btn = $id('more-btn');
 	const menu = $id('more-menu');
 	if (!btn || !menu) return;
@@ -520,7 +529,7 @@ export function setupMoreBtnMenu() {
 		if (!menu.contains(ev.target) && ev.target !== btn) {
 			closeMenu();
 		}
-	});
+	}, { signal });
 
 	menu.addEventListener('animationend', function(e) {
 		animating = false;
@@ -708,14 +717,14 @@ export function autofillRoomPwd(formPrefix = '') {
 	// Fill in the form fields
 	if (roomValue) {
 		const bg = 'var(--nc-input-bg, #f5f5f5)';
-		const roomInput = document.getElementById(formPrefix + 'roomName');
+		const roomInput = document.getElementById('roomName' + formPrefix);
 		if (roomInput) {
 			roomInput.value = roomValue;
 			roomInput.readOnly = true;
 			roomInput.style.background = bg;
 		}
 				// Always lock password field when coming from a share link
-		const pwdInput = document.getElementById(formPrefix + 'password');
+		const pwdInput = document.getElementById('password' + formPrefix);
 		if (pwdInput) {
 			pwdInput.value = pwdValue; // Will be empty string if no password
 			pwdInput.readOnly = true;
@@ -770,6 +779,15 @@ export function autofillRoomPwd(formPrefix = '') {
 	}
 }
 
+function bindLoginFormInputs(container, idPrefix = '') {
+	if (!container) return;
+	bindPasswordToggle(container);
+	preventSpaceInput(container.querySelector('#userName' + idPrefix));
+	preventSpaceInput(container.querySelector('#roomName' + idPrefix));
+	// 与弹窗/分享链接保持一致:密码保留符号与空格,仅剥控制字符与首尾空白
+	sanitizeSecretInput(container.querySelector('#password' + idPrefix));
+}
+
 // 初始化登录表单
 // Initialize login form
 export function initLoginForm() {
@@ -778,7 +796,7 @@ export function initLoginForm() {
 		// 只有当登录表单为空时才初始化
 		// Only initialize if login form is empty
 		loginFormContainer.innerHTML = generateLoginForm(false);
-		bindPasswordToggle(loginFormContainer);
+		bindLoginFormInputs(loginFormContainer, '');
 	}
 	
 	// 为登录页面添加class，用于手机适配
@@ -803,7 +821,7 @@ window.addEventListener('regenerateLoginForm', () => {
 	const loginFormContainer = document.getElementById('login-form');
 	if (loginFormContainer) {
 		loginFormContainer.innerHTML = generateLoginForm(false);
-		bindPasswordToggle(loginFormContainer);
+		bindLoginFormInputs(loginFormContainer, '');
 	}
 });
 

@@ -141,11 +141,7 @@ window.addEventListener('DOMContentLoaded', () => {
 	// 页脚源码链接可配置 / configurable source-audit link
 	const srcLink = document.getElementById('source-link');
 	if (srcLink && window.config && window.config.sourceUrl) srcLink.href = window.config.sourceUrl;
-	// 阻止用户输入用户名、房间名和密码时输入空格
-	// Prevent space input for username, room name, and password fields
-	preventSpaceInput($id('userName'));
-	preventSpaceInput($id('roomName'));
-	preventSpaceInput($id('password'));
+	// 登录表单的输入过滤(userName/roomName 去空白符号,password 保留符号)已统一在 initLoginForm / regenerateLoginForm 中绑定
 	
 	// 初始化翻转卡片功能 / Initialize flip card functionality
 	initFlipCard();

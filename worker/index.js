@@ -154,10 +154,13 @@ export class ChatRoom {  constructor(state, env) {
       return;
     }
 
-    // 安全:P1-2 全站连接数硬上限,超出直接拒绝
+    // 安全:P1-2 全站连接数硬上限;满载时先同步驱逐已超时的僵尸连接,避免满载后永远无法触发清理形成死锁
     if (Object.keys(this.clients).length >= MAX_CLIENTS) {
-      this.closeConnection(connection);
-      return;
+      this._evictStaleClients();
+      if (Object.keys(this.clients).length >= MAX_CLIENTS) {
+        this.closeConnection(connection);
+        return;
+      }
     }
 
     logEvent('connection', clientId, 'debug');    // Store client information
@@ -289,36 +292,13 @@ export class ChatRoom {  constructor(state, env) {
     });    // Handle connection close
     connection.addEventListener('close', async (event) => {
       logEvent('close', [clientId, event], 'debug');
-
-      // 安全:P0-4 记录可能已被清理路径删除;无守卫时下面解引用会抛 TypeError 中断整个
-      // async 处理器,导致 clients/channels 记录永久泄漏、密钥轮换永久失效。
-      const selfClient = this.clients[clientId];
-      if (!selfClient) return;
-
-      const channel = selfClient.channel;
-
-      if (channel && this.channels[channel]) {
-        const members = this.channels[channel];
-        const pos = members.indexOf(clientId);
-        // 安全:P0-7 indexOf 返回 -1 时 splice(-1,1) 会误删最后一名成员
-        if (pos >= 0) members.splice(pos, 1);
-
-        if (members.length === 0) {
-          delete(this.channels[channel]);
-        } else {
-          // 安全:Phase3-2 只广播"离开"增量,不再向全员重发完整列表
-          this.broadcastMemberList(channel, { leaveId: clientId });
-        }
-      }
-
-      if (this.clients[clientId]) {
-        delete(this.clients[clientId]);
-      }
+      this._removeClient(clientId);
     });
 
-    // 安全:P2-14 监听器已全部注册后再做清理(此处 await 不会丢失 close 事件)
+    // 安全:P2-14 监听器已全部注册后再做清理并调度 DO 定时告警(此处 await 不会丢失 close 事件)
     try {
       await this.cleanupOldConnections();
+      await this._scheduleCleanupAlarm();
     } catch (e) {
       logEvent('cleanup-old-connections', e, 'error');
     }
@@ -501,32 +481,85 @@ export class ChatRoom {  constructor(state, env) {
     }
   }
   
-  // 连接清理方法
-  async cleanupOldConnections() {
+  // 幂等移除客户端并同步清理房间成员列表(供 close 事件与超时驱逐共用)
+  _removeClient(clientId) {
+    const selfClient = this.clients[clientId];
+    if (!selfClient) return false;
+
+    const channel = selfClient.channel;
+    if (channel && this.channels[channel]) {
+      const members = this.channels[channel];
+      const pos = members.indexOf(clientId);
+      // 安全:P0-7 indexOf 返回 -1 时 splice(-1,1) 会误删最后一名成员
+      if (pos >= 0) members.splice(pos, 1);
+
+      if (members.length === 0) {
+        delete(this.channels[channel]);
+      } else {
+        // 安全:Phase3-2 只广播"离开"增量,不再向全员重发完整列表
+        this.broadcastMemberList(channel, { leaveId: clientId });
+      }
+    }
+
+    delete(this.clients[clientId]);
+    return true;
+  }
+
+  // 同步驱逐超时连接并立刻释放 clients/channels 槽位(不依赖远端是否回复 Close 帧)
+  _evictStaleClients() {
     const seenThreshold = getTime() - this.config.seenTimeout;
     const clientsToRemove = [];
 
-    // 先收集需要移除的客户端，避免在迭代时修改对象
     for (const clientId in this.clients) {
       if (this.clients[clientId].seen < seenThreshold) {
         clientsToRemove.push(clientId);
       }
     }
 
-    // 然后一次性移除所有过期客户端
     for (const clientId of clientsToRemove) {
       try {
         logEvent('connection-seen', clientId, 'debug');
-        // 安全:P1-1 只关闭,不在此同步 delete。
-        // 先删记录会让随后到达的 close 事件因"记录已消失"而早退,房间成员列表里留下僵尸 ID、
-        // 房间条目永不回收。统一交由 close 处理器完成清理(现已幂等)。
-        if (this.clients[clientId] && this.clients[clientId].connection) {
-          this.clients[clientId].connection.close();
+        const conn = this.clients[clientId] && this.clients[clientId].connection;
+        this._removeClient(clientId);
+        if (conn) {
+          this.closeConnection(conn);
         }
       } catch (error) {
-        logEvent('connection-seen', error, 'error');      }
+        logEvent('connection-seen', error, 'error');
+      }
     }
-    
+
+    return clientsToRemove.length;
+  }
+
+  // 调度 Durable Object 后台定时清理告警(避免无新连接时僵尸连接永不回收)
+  async _scheduleCleanupAlarm() {
+    try {
+      if (Object.keys(this.clients).length === 0) return;
+      const existing = await this.state.storage.getAlarm();
+      if (!existing) {
+        await this.state.storage.setAlarm(Date.now() + this.config.seenTimeout);
+      }
+    } catch (e) {
+      logEvent('schedule-alarm', e, 'error');
+    }
+  }
+
+  async alarm() {
+    try {
+      await this.cleanupOldConnections();
+      if (Object.keys(this.clients).length > 0) {
+        await this.state.storage.setAlarm(Date.now() + this.config.seenTimeout);
+      }
+    } catch (e) {
+      logEvent('alarm', e, 'error');
+    }
+  }
+
+  // 连接清理方法
+  async cleanupOldConnections() {
+    const removed = this._evictStaleClients();
+
     // 超过 24 小时标记待轮换;当没有任何活跃客户端和房间时在内存中执行轮换
     if (this.keyPair && this.keyPair.createdAt && (Date.now() - this.keyPair.createdAt > 24 * 60 * 60 * 1000)) {
       this.pendingKeyRotation = true;
@@ -537,7 +570,7 @@ export class ChatRoom {  constructor(state, env) {
       this.keyPairReady = this.initRSAKeyPair();
       await this.keyPairReady;
     }
-    
-    return clientsToRemove.length; // 返回清理的连接数量
+
+    return removed; // 返回清理的连接数量
   }
 }

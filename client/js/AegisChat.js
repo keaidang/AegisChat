@@ -229,21 +229,25 @@ class AegisChat {
 		this.serverShared = null;
 		this.myClientId = null;
 		this.credentials = null;
-		this.connection.onopen = null;
-		this.connection.onmessage = null;
-		this.connection.onerror = null;
-		this.connection.onclose = null;
-		try {
-			this.connection.removeAllListeners()
-		} catch (error) {
-			this.logEvent('destruct', error, 'error')
+		if (this.connection) {
+			this.connection.onopen = null;
+			this.connection.onmessage = null;
+			this.connection.onerror = null;
+			this.connection.onclose = null;
+			try {
+				if (typeof this.connection.removeAllListeners === 'function') {
+					this.connection.removeAllListeners()
+				}
+			} catch (error) {
+				this.logEvent('destruct', error, 'error')
+			}
+			try {
+				this.connection.close()
+			} catch (error) {
+				this.logEvent('destruct', error, 'error')
+			}
+			this.connection = null;
 		}
-		try {
-			this.connection.close()
-		} catch (error) {
-			this.logEvent('destruct', error, 'error')
-		}
-		this.connection = null;
 		// 安全:P2-11 断开前清零所有 per-peer 密钥缓冲,再丢弃 channel 引用。
 		try {
 			for (const clientId in this.channel) this._wipePqSecrets(this.channel[clientId]);
