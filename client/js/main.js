@@ -315,23 +315,26 @@ window.addEventListener('DOMContentLoaded', () => {
 						};
 						rd.chat.sendPrivateTo(rd.privateChatTargetId, clientMessagePayload);
 						
-						// 添加到自己的聊天记录
+						// 添加到发起传输时的房间记录(避免压缩期间切房导致卡片串入新房间 DOM)
 						if (msgWithUser.type === 'file_start') {
 							const fBurn = (Number.isInteger(msgWithUser.burnTtl) && msgWithUser.burnTtl >= 1 && msgWithUser.burnTtl <= 10) ? msgWithUser.burnTtl : 0;
-							addMsg(msgWithUser, false, 'file_private', null, fBurn > 0 ? { burnTtl: fBurn, burnWaitingComplete: true } : null);
+							addMsg(msgWithUser, false, 'file_private', null, fBurn > 0 ? { burnTtl: fBurn, burnWaitingComplete: true, targetRoom: rd } : { targetRoom: rd });
 						}
 					} else {
-						addSystemMsg(`${t('system.private_file_failed', 'Cannot send private file to')} ${rd.privateChatTargetName}. ${t('system.user_not_connected', 'User might not be fully connected.')}`)
+						if (roomsData[activeRoomIndex] === rd) {
+							addSystemMsg(`${t('system.private_file_failed', 'Cannot send private file to')} ${rd.privateChatTargetName}. ${t('system.user_not_connected', 'User might not be fully connected.')}`);
+						}
+						return false;
 					}
 				} else {
 					// 公共频道文件发送
 					// Send file to public channel
 					rd.chat.sendChannelMessage(msgWithUser.type, msgWithUser);
 					
-					// 添加到自己的聊天记录
+					// 添加到发起传输时的房间记录
 					if (msgWithUser.type === 'file_start') {
 						const fBurn = (Number.isInteger(msgWithUser.burnTtl) && msgWithUser.burnTtl >= 1 && msgWithUser.burnTtl <= 10) ? msgWithUser.burnTtl : 0;
-						addMsg(msgWithUser, false, 'file', null, fBurn > 0 ? { burnTtl: fBurn, burnWaitingComplete: true } : null);
+						addMsg(msgWithUser, false, 'file', null, fBurn > 0 ? { burnTtl: fBurn, burnWaitingComplete: true, targetRoom: rd } : { targetRoom: rd });
 					}
 				}
 			}

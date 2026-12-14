@@ -39,9 +39,8 @@ let activeRoomIndex = -1;
 let roomIdSeq = 0;
 
 function parseBurnTtl(val) {
-	const n = Number(val);
-	if (!Number.isInteger(n) || n < 1 || n > 10) return 0;
-	return n;
+	if (typeof val !== 'number' || !Number.isInteger(val) || val < 1 || val > 10) return 0;
+	return val;
 }
 
 // Get a new room data object
@@ -63,7 +62,8 @@ export function getNewRoomData() {
 		privateChatTargetName: null,
 		quantumStatus: null,
 		quantumRequested: false,
-		burnTtl: 0
+		burnTtl: 0,
+		purgeEpoch: 0
 	}
 }
 
@@ -118,6 +118,7 @@ function purgePeerMessages(idx, clientId, { reason = 'recall', peerName = '' } =
 export function recallMyMessages(idx = activeRoomIndex) {
 	const rd = roomsData[idx];
 	if (!rd) return 0;
+	rd.purgeEpoch = (rd.purgeEpoch || 0) + 1;
 	const fileIds = new Set();
 	const imageSrcs = new Set();
 	let removed = 0;
@@ -574,6 +575,7 @@ export function togglePrivateChat(targetId, targetName) {
 export function exitRoom() {
 	if (activeRoomIndex >= 0 && roomsData[activeRoomIndex]) {
 		const rd = roomsData[activeRoomIndex];
+		rd.purgeEpoch = (rd.purgeEpoch || 0) + 1;
 		const chatInst = rd.chat;
 		// 离房前先尽力发送撤回通知，同时服务端 l- 广播也会触发对端销毁本端发出的全部消息与文件缓存
 		try {

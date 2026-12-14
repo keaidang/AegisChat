@@ -159,7 +159,7 @@ export function ensureBurnTimer() {
 	}
 }
 
-// 接收端切回前台或切回该房间可见时，启动所有尚未开始倒计时的阅后即焚消息
+// 接收端切回前台或切回该房间可见时，启动尚未开始倒计时的阅后即焚消息，并立即清理后台期间已到期的消息
 export function activateVisibleBurnTimers() {
 	if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
 	if (activeRoomIndex < 0 || !roomsData[activeRoomIndex]) return;
@@ -167,12 +167,22 @@ export function activateVisibleBurnTimers() {
 	const now = Date.now();
 	let started = false;
 	for (const m of rd.messages) {
-		if (m && m.burnTtl > 0 && !m.burnExpiresAt && !m.burnWaitingComplete) {
+		if (m && m.burnTtl > 0 && !m.burnWaitingComplete && !m.burnExpiresAt) {
 			m.burnExpiresAt = now + m.burnTtl * 1000;
 			started = true;
 		}
 	}
-	if (started) {
+	let hasActive = started;
+	if (!hasActive) {
+		for (const r of roomsData) {
+			if (!r || !Array.isArray(r.messages)) continue;
+			if (r.messages.some(m => m && m.burnTtl > 0 && m.burnExpiresAt)) {
+				hasActive = true;
+				break;
+			}
+		}
+	}
+	if (hasActive) {
 		ensureBurnTimer();
 		tickBurnTimers();
 	}
@@ -236,7 +246,11 @@ export function addMsg(text, isHistory = false, msgType = 'text', timestamp = nu
 	let ts = isHistory ? timestamp : (timestamp || Date.now());
 	if (!ts) return;
 	let record = meta;
-	if (!isHistory && activeRoomIndex >= 0) {
+	let shouldRenderDom = true;
+	if (!isHistory) {
+		const targetRd = (meta && meta.targetRoom) || (activeRoomIndex >= 0 ? roomsData[activeRoomIndex] : null);
+		if (!targetRd) return;
+		shouldRenderDom = !!(activeRoomIndex >= 0 && roomsData[activeRoomIndex] === targetRd);
 		const burnTtl = (meta && Number.isInteger(meta.burnTtl) && meta.burnTtl >= 1 && meta.burnTtl <= 10) ? meta.burnTtl : 0;
 		const burnWaitingComplete = !!(burnTtl > 0 && meta && meta.burnWaitingComplete);
 		record = {
@@ -249,11 +263,12 @@ export function addMsg(text, isHistory = false, msgType = 'text', timestamp = nu
 			burnWaitingComplete,
 			burnExpiresAt: (burnTtl > 0 && !burnWaitingComplete) ? (Date.now() + burnTtl * 1000) : null
 		};
-		roomsData[activeRoomIndex].messages.push(record);
+		targetRd.messages.push(record);
 		if (record.burnExpiresAt) {
 			ensureBurnTimer();
 		}
 	}
+	if (!shouldRenderDom) return;
 	const chatArea = $id('chat-area');
 	if (!chatArea) return;
 	let className = 'bubble me' + (msgType.includes('_private') ? ' private-message' : '');

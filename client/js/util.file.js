@@ -54,7 +54,7 @@ export function purgeFileTransfers({ fileIds = null, senderId = null, roomId = n
 		const byId = !!(fileIds && fileIds.has(id));
 		const bySender = !!(senderId && tr.senderId === senderId && (!roomId || tr.roomId === roomId));
 		const byLocal = !!(isLocalSender && tr.isLocalSender && (!roomId || tr.roomId === roomId));
-		const byRoom = !!(!fileIds && !senderId && !isLocalSender && roomId && tr.roomId === roomId);
+		const byRoom = !!(roomId && !senderId && !isLocalSender && tr.roomId === roomId);
 		if (byId || bySender || byLocal || byRoom) {
 			tr.volumeData = [];
 			tr.receivedVolumes = new Set();
@@ -398,10 +398,18 @@ export function setupFileSend({
 				const userName = (snapshot && snapshot.myUserName) || '';
 				const roomId = (snapshot && snapshot.roomId) || null;
 				const burnTtl = (snapshot && Number.isInteger(snapshot.burnTtl) && snapshot.burnTtl >= 1 && snapshot.burnTtl <= 10) ? snapshot.burnTtl : 0;
+				const purgeEpoch = (snapshot && typeof snapshot.purgeEpoch === 'number') ? snapshot.purgeEpoch : 0;
+				const isCancelled = () => {
+					if (!snapshot) return false;
+					if (!snapshot.chat) return true;
+					if (typeof snapshot.chat.isOpen === 'function' && !snapshot.chat.isOpen()) return true;
+					return (snapshot.purgeEpoch || 0) !== purgeEpoch;
+				};
 				await handleFilesUpload(files, (msg) => {
+					if (isCancelled()) return false;
 					// 返回 false 表示房间已失效 → sendVolumes 立即中止
 					return onSend({ ...msg, userName }, snapshot);
-				}, { roomId, burnTtl });
+				}, { roomId, burnTtl, isCancelled });
 			});
 		});
 	}
@@ -413,6 +421,8 @@ async function handleFilesUpload(files, onSend, meta = {}) {
 	if (!files || files.length === 0) return;
 	const roomId = meta.roomId || null;
 	const burnTtl = (Number.isInteger(meta.burnTtl) && meta.burnTtl >= 1 && meta.burnTtl <= 10) ? meta.burnTtl : 0;
+	const isCancelled = (typeof meta.isCancelled === 'function') ? meta.isCancelled : () => false;
+	if (isCancelled()) return;
 	
 	const fileId = generateFileId();
 	
@@ -434,6 +444,7 @@ async function handleFilesUpload(files, onSend, meta = {}) {
 			showProgress();
 			
 			const { volumes, originalSize, compressedSize, originalHash } = await compressFileToVolumes(file);
+			if (isCancelled()) return;
 			
 			updateProgress();
 			
@@ -465,7 +476,10 @@ async function handleFilesUpload(files, onSend, meta = {}) {
 				originalHash
 			};
 			if (burnTtl > 0) startPayload.burnTtl = burnTtl;
-			onSend(startPayload);
+			if (onSend(startPayload) === false) {
+				window.fileTransfers.delete(fileId);
+				return;
+			}
 			
 			// Send volumes
 			await sendVolumes(fileId, volumes, onSend, updateProgress, file.name);
@@ -476,6 +490,7 @@ async function handleFilesUpload(files, onSend, meta = {}) {
 			showProgress();
 			
 			const { volumes, originalSize, compressedSize, archiveHash, fileCount, fileManifest } = await compressFilesToArchive(files);
+			if (isCancelled()) return;
 			
 			updateProgress();
 			
@@ -513,7 +528,10 @@ async function handleFilesUpload(files, onSend, meta = {}) {
 				isArchive: true
 			};
 			if (burnTtl > 0) startPayload.burnTtl = burnTtl;
-			onSend(startPayload);
+			if (onSend(startPayload) === false) {
+				window.fileTransfers.delete(fileId);
+				return;
+			}
 			
 			// Send volumes
 			await sendVolumes(fileId, volumes, onSend, updateProgress, `${files.length} files`);

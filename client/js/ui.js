@@ -916,8 +916,9 @@ export function injectRecallControl() {
 	btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg><span class="recall-label">${label}</span>`;
 }
 
-// 更新发送按钮上的阅后即焚 TTL 状态徽标与提示
+// 更新发送按钮上的阅后即焚 TTL 状态徽标与提示(切房/切换语言时同步关闭已打开的浮层)
 export function updateBurnButtonUI() {
+	closeBurnPopover();
 	const sendBtn = document.querySelector('.send-message-btn');
 	const pill = document.getElementById('send-burn-pill');
 	const ttl = getRoomBurnTtl();
@@ -1061,6 +1062,8 @@ export function setupSendBurnControl(sendButton, onSend) {
 	sendButton.addEventListener('keydown', (e) => {
 		if (e.key === 'Enter' || e.key === ' ') {
 			e.preventDefault();
+			cancelPress();
+			longPressed = false;
 			closeBurnPopover();
 			onSend();
 		}
