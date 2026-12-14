@@ -1,7 +1,7 @@
 ISC License
 
 Copyright (c) 2024, NodeCrypt (original work by shuaiplus)
-Copyright (c) 2026, AegisChat (modifications and extensions by CG.AX)
+Copyright (c) 2026, AegisChat (modifications and extensions by VJJJ.DE)
 
 Permission to use, copy, modify, and/or distribute this software for any
 purpose with or without fee is hereby granted, provided that the above
@@ -24,7 +24,7 @@ This project ("AegisChat") is a derivative work based on "NodeCrypt" by
 shuaiplus, licensed under the ISC License. The original copyright notice
 above is retained in full as required by the ISC License.
 
-Since 2026, CG.AX has substantially modified, hardened, and redesigned
+Since 2026, VJJJ.DE has substantially modified, hardened, and redesigned
 this software under the same ISC License, including:
 - Cryptography & Protocol: Optional X25519 + ML-KEM-768 hybrid
   post-quantum key exchange with key confirmation, HKDF-SHA256 key
@@ -44,7 +44,7 @@ this software under the same ISC License, including:
 本项目（AegisChat）基于 shuaiplus 的开源项目 NodeCrypt（ISC 许可）衍生
 修改，上述原始版权声明与许可条款依 ISC 许可要求完整保留。
 
-自 2026 年起，CG.AX 在同等 ISC 许可下对本软件进行了大幅安全加固、协议
+自 2026 年起，VJJJ.DE 在同等 ISC 许可下对本软件进行了大幅安全加固、协议
 重构与界面重设计，主要改动包括：
 - 密码学与协议：新增可选 X25519 + ML-KEM-768 后量子混合协商与密钥确认、
   HKDF-SHA256 密钥派生、XChaCha20-Poly1305 方向性 AAD 与防重放认证加密、

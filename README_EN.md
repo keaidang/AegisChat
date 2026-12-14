@@ -187,10 +187,10 @@ This project is licensed under the **ISC License** (see [`LICENSE`](LICENSE)).
 ### Fork lineage & original author
 AegisChat is a fork (derivative work) of **[shuaiplus/NodeCrypt](https://github.com/shuaiplus/nodecrypt)**.
 - The original work © 2024 NodeCrypt (shuaiplus) is ISC-licensed; its original copyright notice is fully retained in `LICENSE` as the license requires.
-- Starting in 2026, **CG.AX** renamed and modified this project; those modifications are also released under the ISC License above.
+- Starting in 2026, **VJJJ.DE** renamed and modified this project; those modifications are also released under the ISC License above.
 - Per the ISC License, any redistributed copy must retain both the original copyright notice and this permission notice.
 
-### Key modifications by CG.AX (relative to upstream NodeCrypt)
+### Key modifications by VJJJ.DE (relative to upstream NodeCrypt)
 > A complete, auditable source snapshot (per-file SHA-256 + `source.zip` hash) is published at the deployed `/source/` page.
 
 - **Rename & branding**: NodeCrypt → **AegisChat**; new landing hero, manual light/dark toggle, dark-mode fixes.
@@ -202,7 +202,7 @@ AegisChat is a fork (derivative work) of **[shuaiplus/NodeCrypt](https://github.
 - **Static source-audit page**: auditable source browser at `/source/` with deterministic `source.zip`, `SHA256SUMS`, and a deployed-asset hash attestation chain.
 - Various upstream fixes (dark mode, language default, connection/negotiation timing).
 
-> Note: the original NodeCrypt design, three-layer crypto approach, and core implementation belong to the upstream author shuaiplus; the above are CG.AX's incremental changes.
+> Note: the original NodeCrypt design, three-layer crypto approach, and core implementation belong to the upstream author shuaiplus; the above are VJJJ.DE's incremental changes.
 
 ## ⚠️ Disclaimer
 
