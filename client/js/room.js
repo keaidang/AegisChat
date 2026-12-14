@@ -244,10 +244,9 @@ export function joinRoom(userName, roomName, password, modal = null, onResult) {
 		onPeerPqRequest: (clientId) => { const i = getIdx(); if (i >= 0) handlePeerPqRequest(i, clientId); },
 		onIdentityWarning: (clientId, kind) => { const i = getIdx(); if (i >= 0) handleIdentityWarning(i, clientId, kind); },
 		onServerKeyChanged: () => {
-			const curIdx = getIdx();
-			if (curIdx >= 0 && activeRoomIndex === curIdx) {
-				window.addSystemMsg && window.addSystemMsg('⚠️ 中继服务器的签名公钥发生变更。若你未预期此变更，可能存在中间人，请通过可信渠道核实。');
-			}
+			// Cloudflare Worker 发版、空闲休眠冷启动及 24h 内存轮换均会更换临时 RSA 公钥，
+			// 该密钥仅作外层信令纵深防御，不影响端到端正文安全；仅记录控制台日志，避免误惊扰用户。
+			console.info('[AegisChat] 中继服务器临时签名公钥已更新（发版、休眠重启或 24h 轮换属正常现象）');
 		}
 	};
 	const chatInst = new window.AegisChat(window.config, callbacks);
