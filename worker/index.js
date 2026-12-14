@@ -23,7 +23,7 @@ const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
-  'Permissions-Policy': 'geolocation=(), microphone=(), camera=(), interest-cohort=()',
+  'Permissions-Policy': 'geolocation=(), microphone=(), camera=(), display-capture=(), interest-cohort=()',
   'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload'
 };
 function withSecurityHeaders(res) {

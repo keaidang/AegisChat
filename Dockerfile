@@ -110,7 +110,7 @@ http {
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "DENY" always;
         add_header Referrer-Policy "no-referrer" always;
-        add_header Permissions-Policy "geolocation=(), microphone=(), camera=(), interest-cohort=()" always;
+        add_header Permissions-Policy "geolocation=(), microphone=(), camera=(), display-capture=(), interest-cohort=()" always;
         
         # Main location block - handles both HTTP and WebSocket
         # 主位置块 - 处理 HTTP 和 WebSocket

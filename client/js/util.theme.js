@@ -95,22 +95,27 @@ export function getAllThemes() {
 
 // ============================================================================
 // 白天 / 暗夜 配色方案(独立于终端配色主题)
-// 默认强制暗色；进入后可通过 <html data-color-scheme="light|dark"> 手动切换。
+// 通过 <html data-color-scheme="light|dark"> 控制;不设属性=跟随系统(prefers-color-scheme)。
 // ============================================================================
 const COLOR_SCHEME_KEY = 'aegis_color_scheme';
 
 export function getColorScheme() {
 	try {
-		const s = localStorage.getItem(COLOR_SCHEME_KEY);
-		return (s === 'light' || s === 'dark') ? s : 'dark';
+		return localStorage.getItem(COLOR_SCHEME_KEY) || 'auto';
 	} catch (e) {
-		return 'dark';
+		return 'auto';
 	}
 }
 
-// 当前"实际生效"的配色(light/dark)，默认暗色
+// 当前"实际生效"的配色(light/dark),auto 时按系统判定
 export function effectiveColorScheme() {
-	return getColorScheme() === 'light' ? 'light' : 'dark';
+	const s = getColorScheme();
+	if (s === 'light' || s === 'dark') return s;
+	try {
+		return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+	} catch (e) {
+		return 'light';
+	}
 }
 
 export function applyColorScheme(scheme) {
