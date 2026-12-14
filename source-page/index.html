@@ -558,7 +558,25 @@
 	.mobile-tree-btn { display: none; }
 
 	@media (max-width: 860px) {
-		.gh-header { padding: 12px 14px 0; }
+		.gh-header { padding: 8px 10px 0; }
+		.gh-header-top { gap: 6px; }
+		.gh-repo-title { gap: 5px; }
+		.gh-repo-name { font-size: 14px; gap: 4px; }
+		.gh-pill { font-size: 11px; padding: 0 6px; }
+		.gh-actions {
+			width: 100%;
+			flex-wrap: nowrap;
+			gap: 6px;
+			overflow-x: auto;
+			scrollbar-width: none;
+		}
+		.gh-actions::-webkit-scrollbar { display: none; }
+		.gh-actions .btn { padding: 4px 8px; font-size: 12px; line-height: 18px; }
+		.gh-actions .btn.primary { margin-left: auto; }
+		.gh-tabs { margin-top: 6px; gap: 2px; scrollbar-width: none; }
+		.gh-tabs::-webkit-scrollbar { display: none; }
+		.gh-tab { padding: 6px 8px 8px; font-size: 12.5px; gap: 4px; }
+		.gh-tab .counter { font-size: 11px; padding: 0 5px; line-height: 16px; }
 		.gh-meta-right { display: none; }
 		.mobile-tree-btn { display: inline-flex; }
 		.gh-workspace { position: relative; }

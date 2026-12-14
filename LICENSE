@@ -33,12 +33,18 @@ this software under the same ISC License, including:
   iterations) room passwords, long-term identity signatures, TOFU safety
   number verification, and session-scoped anti-downgrade isolation.
 - Security Hardening: Strict Content-Security-Policy (script SHA-256
-  hash + 'wasm-unsafe-eval'), WebSocket Origin validation (CSWSH
-  protection), data:image/*;base64 allowlist, and file transfer quotas.
+  hashes + 'wasm-unsafe-eval'), WebSocket Origin validation (CSWSH
+  protection), Permissions-Policy display-capture=() & @media print
+  suppression, data:image/*;base64 allowlist, and file transfer quotas.
+- Ephemeral Messaging & Reliability: 1-10s view-triggered burn-after-
+  reading (text, images, and files, with background-resume expiry and
+  masked notifications), one-click recall_all, automatic purge-on-leave,
+  multi-room index & Durable Object eviction fixes, and slow-network
+  auto-retry module boot loader.
 - Interface & Auditability: Full Ubuntu terminal TUI redesign, 5 built-in
-  terminal color schemes (Ubuntu / Tokyo / Nord / Matrix / Yaru), local
-  lazy-loaded emoji picker data, and the self-verifying /source/ audit
-  and SHA-256 manifest page.
+  terminal color schemes (Ubuntu / Tokyo / Nord / Matrix / Yaru), system
+  light/dark auto-follow with manual toggle, local lazy-loaded emoji
+  picker data, and the responsive /source/ audit & SHA-256 manifest page.
 
 中文：
 本项目（AegisChat）基于 shuaiplus 的开源项目 NodeCrypt（ISC 许可）衍生
@@ -51,11 +57,17 @@ this software under the same ISC License, including:
   AES-256-GCM 中继封装、PBKDF2-HMAC-SHA256（30 万次迭代）房间口令、
   长期身份签名、TOFU 安全码核验以及会话级防降级隔离机制。
 - 运行时安全加固：严格 CSP（内联脚本 SHA-256 哈希与 wasm-unsafe-eval）、
-  WebSocket Origin 校验（防 CSWSH）、图片 data:image/*;base64 白名单与
-  文件分片并发及超时限制。
+  WebSocket Origin 校验（防 CSWSH）、Permissions-Policy 禁用
+  display-capture() 与 @media print 打印隐藏、图片 data:image/*;base64
+  白名单与文件分片并发及超时限制。
+- 即时销毁与可靠性修复：新增 1–10 秒查看后倒计时阅后即焚（支持文本、图片
+  与文件，含后台恢复过期结算与通知正文遮蔽）、一键撤回全部已发消息
+  （recall_all）、离开房间自动销毁、多房间索引与 Durable Object 驱逐死锁
+  修复，以及弱网下前端模块自动重试加载机制。
 - 界面与可审计性：全面重构为 Ubuntu 终端 TUI 界面、内置 5 套终端配色方案
-  （Ubuntu / Tokyo / Nord / Matrix / Yaru）、本地离线表情库按需懒加载、
-  以及支持源码包下载与构建产物 SHA-256 核验的 /source/ 审计页面。
+  （Ubuntu / Tokyo / Nord / Matrix / Yaru）、浅色/暗色跟随系统与手动切换、
+  本地离线表情库按需懒加载，以及移动端适配的 /source/ 源码审计与 SHA-256
+  核验页面。
 
 ========================================================================
 Third-Party Open-Source Components / 第三方开源组件
