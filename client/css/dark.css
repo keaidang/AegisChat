@@ -942,13 +942,17 @@ body,
 }
 .input-message-container {
 	display: flex;
-	align-items: center;
+	align-items: stretch;
 }
 .input-message-input {
 	font-family: var(--nc-font-mono);
 	font-size: 14px !important;
+	width: 100% !important;
+	max-width: 100% !important;
+	box-sizing: border-box;
 }
 .input-field-placeholder {
+	left: 2px;
 	top: 50% !important;
 	transform: translateY(-50%) !important;
 	font-family: var(--nc-font-mono);
