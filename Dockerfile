@@ -106,7 +106,7 @@ http {
         server_name localhost;
 
         # 安全响应头(与 Worker 侧保持一致;HSTS 由外层 TLS 终止代理按需添加)
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-1egGLb8ogcB5rRJmFNF4mhyQvWMDWt/KZzojuSZZl5U='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-TslfFE8tZTNHIuVybie41a01FHUhSJdjOo3mDCzZLG8=' 'sha256-/ML48/sppqgA2KKiIGMMN07RpeYJg3qr+SKbbDU2wXg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "DENY" always;
         add_header Referrer-Policy "no-referrer" always;

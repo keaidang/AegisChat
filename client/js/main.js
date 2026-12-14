@@ -123,6 +123,7 @@ window.addEventListener('DOMContentLoaded', () => {
 	
 	// 初始化登录表单 / Initialize login form
 	initLoginForm();
+	window.__AEGIS_BOOTED__ = true;
 
 	const loginForm = $id('login-form');               // 登录表单 / Login form
 
