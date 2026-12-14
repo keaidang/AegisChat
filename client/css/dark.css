@@ -1,80 +1,11 @@
-/* Dark color scheme — follows the OS setting automatically.
-   暗色模式：跟随系统 prefers-color-scheme 自动切换；
-   也可由 JS 在 <html> 上设置 data-color-scheme="dark" 手动强制暗色，
-   或 data-color-scheme="light" 强制浅色（覆盖系统）。
-   实现方式：暗色时定义 --nc-* 变量，下面的组件规则用
-   var(--nc-*, 浅色原值) 引用；浅色时变量未定义、自动回退原值，
-   因此本文件必须在其他样式表之后加载。 */
+/* Dark-first color scheme — forced dark by default;
+   user can manually toggle light/dark in the header (data-color-scheme="light|dark"). */
 
 :root {
-	color-scheme: light dark;
+	color-scheme: dark light;
 	--nc-font-mono: "Ubuntu Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 	--nc-font-ui: "Ubuntu", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-	/* 默认浅色: Ubuntu Yaru Light（系统浅色且未手动指定 data-color-scheme 时生效） */
-	--nc-bg: #efecea;
-	--nc-bg-glow: radial-gradient(circle at 50% 0%, rgba(233, 84, 32, 0.08), transparent 55%);
-	--nc-term-bg: #ffffff;
-	--nc-term-bar: #2c2c2c;
-	--nc-term-bar-border: rgba(0, 0, 0, 0.2);
-	--nc-term-shadow: 0 20px 50px -18px rgba(44, 0, 30, 0.18), 0 1px 3px rgba(0, 0, 0, 0.06);
-	--nc-surface: #ffffff;
-	--nc-surface-2: #f7f5f6;
-	--nc-surface-hover: #f0ecee;
-	--nc-text: #1f1a1d;
-	--nc-text-muted: #5c5358;
-	--nc-text-faint: #8b8187;
-	--nc-border: rgba(44, 0, 30, 0.13);
-	--nc-accent: #e95420;
-	--nc-accent-hover: #d84816;
-	--nc-accent-ring: rgba(233, 84, 32, 0.2);
-	--nc-prompt-user: #2f7d18;
-	--nc-prompt-path: #2c5aa0;
-	--nc-bubble-me: #fde8df;
-	--nc-bubble-other: #ffffff;
-	--nc-bubble-system: rgba(244, 240, 242, 0.94);
-	--nc-room-active: rgba(233, 84, 32, 0.14);
-	--nc-input-bg: #f7f5f6;
-	--nc-input-focus-bg: #ffffff;
-	--nc-modal-bg: rgba(239, 236, 234, 0.62);
-	--nc-scrollbar: #cdc5c9;
-	--nc-scrollbar-hover: #b2a7ad;
-	--surface-color: #ffffff;
-}
-
-@media (prefers-color-scheme: dark) {
-	:root:not([data-color-scheme="light"]) {
-		--nc-bg: #160912;
-		--nc-bg-glow: radial-gradient(circle at 50% 0%, rgba(233, 84, 32, 0.14), transparent 55%), radial-gradient(circle at 80% 100%, rgba(119, 33, 111, 0.22), transparent 50%);
-		--nc-term-bg: #2c001e;
-		--nc-term-bar: #222023;
-		--nc-term-bar-border: rgba(255, 255, 255, 0.08);
-		--nc-term-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.05);
-		--nc-surface: #222023;
-		--nc-surface-2: #2a242b;
-		--nc-surface-hover: #332934;
-		--nc-text: #f5f5f5;
-		--nc-text-muted: #c8bfc6;
-		--nc-text-faint: #8c7f89;
-		--nc-border: rgba(255, 255, 255, 0.12);
-		--nc-accent: #e95420;
-		--nc-accent-hover: #f26332;
-		--nc-accent-ring: rgba(233, 84, 32, 0.24);
-		--nc-prompt-user: #8ae234;
-		--nc-prompt-path: #729fcf;
-		--nc-bubble-me: #471a38;
-		--nc-bubble-other: #282229;
-		--nc-bubble-system: rgba(34, 32, 35, 0.9);
-		--nc-room-active: rgba(233, 84, 32, 0.2);
-		--nc-input-bg: rgba(18, 4, 14, 0.58);
-		--nc-input-focus-bg: rgba(14, 2, 10, 0.86);
-		--nc-modal-bg: rgba(16, 6, 13, 0.68);
-		--nc-scrollbar: #4a3a46;
-		--nc-scrollbar-hover: #644d5f;
-		--surface-color: #222023;
-	}
-}
-
-:root[data-color-scheme="dark"] {
+	/* 默认强制暗色: Ubuntu Dark */
 	--nc-bg: #160912;
 	--nc-bg-glow: radial-gradient(circle at 50% 0%, rgba(233, 84, 32, 0.14), transparent 55%), radial-gradient(circle at 80% 100%, rgba(119, 33, 111, 0.22), transparent 50%);
 	--nc-term-bg: #2c001e;
@@ -1101,105 +1032,8 @@ body,
 	color: #f3f4f6;
 }
 
-/* ---- 可切换的 4 套额外终端配色方案 (ubuntu 为默认) ---- */
-/* 浅色模式下同步切换强调色（作为基础规则，系统浅色或手动浅色均生效） */
-:root[data-term-theme="tokyo"] {
-	--nc-accent: #2e5cb8;
-	--nc-accent-hover: #244b99;
-	--nc-accent-ring: rgba(46, 92, 184, 0.2);
-	--nc-room-active: rgba(46, 92, 184, 0.12);
-}
-:root[data-term-theme="nord"] {
-	--nc-accent: #3c6e91;
-	--nc-accent-hover: #315c7a;
-	--nc-accent-ring: rgba(60, 110, 145, 0.2);
-	--nc-room-active: rgba(60, 110, 145, 0.12);
-}
-:root[data-term-theme="matrix"] {
-	--nc-accent: #1f7a34;
-	--nc-accent-hover: #186329;
-	--nc-accent-ring: rgba(31, 122, 52, 0.2);
-	--nc-room-active: rgba(31, 122, 52, 0.12);
-}
-:root[data-term-theme="slate"] {
-	--nc-accent: #2563eb;
-	--nc-accent-hover: #1d4ed8;
-	--nc-accent-ring: rgba(37, 99, 235, 0.2);
-	--nc-room-active: rgba(37, 99, 235, 0.12);
-}
-
-/* 暗色模式下切换完整暗色终端口味（仅系统暗色且未强制浅色，或手动强制暗色时生效） */
-@media (prefers-color-scheme: dark) {
-	:root:not([data-color-scheme="light"])[data-term-theme="tokyo"] {
-		--nc-bg: #13141c;
-		--nc-term-bg: #1a1b26;
-		--nc-term-bar: #16161e;
-		--nc-pane-bg: #181922;
-		--nc-surface: #16161e;
-		--nc-surface-2: #1f2335;
-		--nc-surface-hover: #292e42;
-		--nc-accent: #7aa2f7;
-		--nc-accent-hover: #89b4fa;
-		--nc-accent-ring: rgba(122, 162, 247, 0.25);
-		--nc-room-active: rgba(122, 162, 247, 0.18);
-		--nc-prompt-user: #9ece6a;
-		--nc-prompt-path: #7dcfff;
-		--nc-input-bg: #12131b;
-		--nc-input-focus-bg: #0f1017;
-	}
-	:root:not([data-color-scheme="light"])[data-term-theme="nord"] {
-		--nc-bg: #22262f;
-		--nc-term-bg: #2e3440;
-		--nc-term-bar: #272c36;
-		--nc-pane-bg: #252a34;
-		--nc-surface: #272c36;
-		--nc-surface-2: #3b4252;
-		--nc-surface-hover: #434c5e;
-		--nc-accent: #88c0d0;
-		--nc-accent-hover: #9ad0df;
-		--nc-accent-ring: rgba(136, 192, 208, 0.25);
-		--nc-room-active: rgba(136, 192, 208, 0.18);
-		--nc-prompt-user: #a3be8c;
-		--nc-prompt-path: #81a1c1;
-		--nc-input-bg: #222730;
-		--nc-input-focus-bg: #1e222a;
-	}
-	:root:not([data-color-scheme="light"])[data-term-theme="matrix"] {
-		--nc-bg: #080b09;
-		--nc-term-bg: #0d120f;
-		--nc-term-bar: #121814;
-		--nc-pane-bg: #0f1411;
-		--nc-surface: #121814;
-		--nc-surface-2: #18211b;
-		--nc-surface-hover: #1f2b23;
-		--nc-accent: #2ea043;
-		--nc-accent-hover: #3fb950;
-		--nc-accent-ring: rgba(63, 185, 80, 0.28);
-		--nc-room-active: rgba(63, 185, 80, 0.18);
-		--nc-prompt-user: #3fb950;
-		--nc-prompt-path: #79c0ff;
-		--nc-input-bg: #080c09;
-		--nc-input-focus-bg: #060907;
-	}
-	:root:not([data-color-scheme="light"])[data-term-theme="slate"] {
-		--nc-bg: #121214;
-		--nc-term-bg: #1c1c1f;
-		--nc-term-bar: #252529;
-		--nc-pane-bg: #1a1a1d;
-		--nc-surface: #252529;
-		--nc-surface-2: #2c2c31;
-		--nc-surface-hover: #34343a;
-		--nc-accent: #60a5fa;
-		--nc-accent-hover: #7bb6fc;
-		--nc-accent-ring: rgba(96, 165, 250, 0.25);
-		--nc-room-active: rgba(96, 165, 250, 0.16);
-		--nc-prompt-user: #4ade80;
-		--nc-prompt-path: #93c5fd;
-		--nc-input-bg: #141416;
-		--nc-input-focus-bg: #101012;
-	}
-}
-:root[data-color-scheme="dark"][data-term-theme="tokyo"] {
+/* ---- 可切换的 4 套额外终端配色方案 (默认暗色; ubuntu 为默认) ---- */
+:root:not([data-color-scheme="light"])[data-term-theme="tokyo"] {
 	--nc-bg: #13141c;
 	--nc-term-bg: #1a1b26;
 	--nc-term-bar: #16161e;
@@ -1216,7 +1050,7 @@ body,
 	--nc-input-bg: #12131b;
 	--nc-input-focus-bg: #0f1017;
 }
-:root[data-color-scheme="dark"][data-term-theme="nord"] {
+:root:not([data-color-scheme="light"])[data-term-theme="nord"] {
 	--nc-bg: #22262f;
 	--nc-term-bg: #2e3440;
 	--nc-term-bar: #272c36;
@@ -1233,7 +1067,7 @@ body,
 	--nc-input-bg: #222730;
 	--nc-input-focus-bg: #1e222a;
 }
-:root[data-color-scheme="dark"][data-term-theme="matrix"] {
+:root:not([data-color-scheme="light"])[data-term-theme="matrix"] {
 	--nc-bg: #080b09;
 	--nc-term-bg: #0d120f;
 	--nc-term-bar: #121814;
@@ -1250,7 +1084,7 @@ body,
 	--nc-input-bg: #080c09;
 	--nc-input-focus-bg: #060907;
 }
-:root[data-color-scheme="dark"][data-term-theme="slate"] {
+:root:not([data-color-scheme="light"])[data-term-theme="slate"] {
 	--nc-bg: #121214;
 	--nc-term-bg: #1c1c1f;
 	--nc-term-bar: #252529;
@@ -1266,6 +1100,31 @@ body,
 	--nc-prompt-path: #93c5fd;
 	--nc-input-bg: #141416;
 	--nc-input-focus-bg: #101012;
+}
+/* 浅色模式下同步切换强调色 */
+:root[data-color-scheme="light"][data-term-theme="tokyo"] {
+	--nc-accent: #2e5cb8;
+	--nc-accent-hover: #244b99;
+	--nc-accent-ring: rgba(46, 92, 184, 0.2);
+	--nc-room-active: rgba(46, 92, 184, 0.12);
+}
+:root[data-color-scheme="light"][data-term-theme="nord"] {
+	--nc-accent: #3c6e91;
+	--nc-accent-hover: #315c7a;
+	--nc-accent-ring: rgba(60, 110, 145, 0.2);
+	--nc-room-active: rgba(60, 110, 145, 0.12);
+}
+:root[data-color-scheme="light"][data-term-theme="matrix"] {
+	--nc-accent: #1f7a34;
+	--nc-accent-hover: #186329;
+	--nc-accent-ring: rgba(31, 122, 52, 0.2);
+	--nc-room-active: rgba(31, 122, 52, 0.12);
+}
+:root[data-color-scheme="light"][data-term-theme="slate"] {
+	--nc-accent: #2563eb;
+	--nc-accent-hover: #1d4ed8;
+	--nc-accent-ring: rgba(37, 99, 235, 0.2);
+	--nc-room-active: rgba(37, 99, 235, 0.12);
 }
 
 /* ---- 窄屏 / 移动端滚动防遮挡(必须在基础 .chat-area 规则之后) ---- */
