@@ -37,9 +37,12 @@ export default defineConfig({
 		},
 		// Rollup options
 		// Rollup 选项
-		rollupOptions: {			// Input file
-			// 输入文件
-			input: 'client/index.html',
+		rollupOptions: {			// Input files (chat SPA + standalone technical deep-dive page)
+			// 输入文件（主站 + 独立技术详解页）
+			input: {
+				main: 'client/index.html',
+				tech: 'client/tech.html',
+			},
 			// Output options
 			// 输出选项
 			output: {

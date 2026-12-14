@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<meta name="color-scheme" content="light dark">
+	<meta name="theme-color" media="(prefers-color-scheme: light)" content="#efecea">
+	<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#160912">
+	<title>AegisChat 技术详解 — 零知识端到端加密架构</title>
+	<meta name="description" content="AegisChat (vjjj.de) Cloudflare Workers 零知识盲中继、端到端认证加密、可选后量子 ML-KEM-768 与阅后即焚技术详解与流程图。">
+	<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+	<link rel="stylesheet" href="css/tech.css">
+</head>
+<body>
+	<!-- 顶部导航 -->
+	<header class="tech-nav">
+		<div class="tech-nav-inner">
+			<div class="nav-left">
+				<a class="nav-back" href="/">
+					<span aria-hidden="true">←</span>
+					<span data-t="back_home">返回首页</span>
+				</a>
+				<div class="nav-brand">
+					<span>AegisChat</span>
+					<span class="sep">//</span>
+					<span class="sub" data-t="nav_sub">技术详解</span>
+				</div>
+			</div>
+			<div class="nav-actions">
+				<button type="button" class="nav-btn" id="lang-toggle" aria-label="Switch language">EN</button>
+				<button type="button" class="nav-btn" id="theme-toggle" aria-label="Toggle color scheme">☀️</button>
+				<a class="nav-btn primary" href="/source/" target="_blank" rel="noopener">
+					<span data-t="nav_source">开源审计</span>
+				</a>
+			</div>
+		</div>
+		<!-- 移动端横向锚点条 -->
+		<nav class="mobile-toc" aria-label="Section navigation">
+			<a href="#sec-arch" data-t="toc_arch">01 · 部署与盲中继架构</a>
+			<a href="#sec-flow" data-t="toc_flow">02 · 消息加密旅程</a>
+			<a href="#sec-pqc" data-t="toc_pqc">03 · 后量子与防降级</a>
+			<a href="#sec-burn" data-t="toc_burn">04 · 阅后即焚与撤回</a>
+			<a href="#sec-bounds" data-t="toc_bounds">05 · 透明的安全边界</a>
+			<a href="#sec-verify" data-t="toc_verify">06 · 零代码自证指南</a>
+		</nav>
+	</header>
+
+	<div class="tech-layout">
+		<!-- 桌面端左侧目录 -->
+		<aside class="tech-toc" aria-label="Table of contents">
+			<div class="toc-heading" data-t="toc_heading">目录导航</div>
+			<ul class="toc-list">
+				<li><a href="#sec-arch" data-t="toc_arch">01 · 部署与盲中继架构</a></li>
+				<li><a href="#sec-flow" data-t="toc_flow">02 · 消息加密旅程</a></li>
+				<li><a href="#sec-pqc" data-t="toc_pqc">03 · 后量子与防降级</a></li>
+				<li><a href="#sec-burn" data-t="toc_burn">04 · 阅后即焚与撤回</a></li>
+				<li><a href="#sec-bounds" data-t="toc_bounds">05 · 透明的安全边界</a></li>
+				<li><a href="#sec-verify" data-t="toc_verify">06 · 零代码自证指南</a></li>
+			</ul>
+			<div class="toc-meta">
+				<div><strong data-t="toc_env_title">当前部署环境</strong></div>
+				<div data-t="toc_env_desc">Cloudflare Workers + Durable Objects（纯内存零数据库）</div>
+			</div>
+		</aside>
+
+		<!-- 右侧主内容区 -->
+		<main class="tech-main">
+			<!-- Hero 终端卡片 -->
+			<div class="hero-card">
+				<div class="term-chrome">
+					<span>aegis@vjjj.de: ~/architecture --live-cf-worker</span>
+					<div class="term-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+				</div>
+				<div class="hero-body">
+					<div class="hero-cmd"><span class="u">aegis@e2ee</span>:<span class="p">~/docs</span>$ ./explain --deployment=cloudflare-workers --transparent</div>
+					<h1 class="hero-title" data-t="hero_title">不看代码也能懂：AegisChat 如何做到连运营者都看不见你的消息？</h1>
+					<p class="hero-desc" data-t="hero_desc">本页完整公开 vjjj.de 当前运行版本（Cloudflare Workers 边缘部署）的加密原理、数据流向、销毁机制与真实安全边界，用通俗图示把一切摆在明面上。</p>
+					<div class="hero-stats">
+						<div class="stat-box">
+							<div class="stat-val" data-t="stat_db_val">0 数据库</div>
+							<div class="stat-label" data-t="stat_db_lbl">不存消息、不存密码、不存账号</div>
+						</div>
+						<div class="stat-box">
+							<div class="stat-val" data-t="stat_layers_val">3 层加密</div>
+							<div class="stat-label" data-t="stat_layers_lbl">外层 AES-GCM + 内层 XChaCha20</div>
+						</div>
+						<div class="stat-box">
+							<div class="stat-val" data-t="stat_pbkdf2_val">300,000x</div>
+							<div class="stat-label" data-t="stat_pbkdf2_lbl">PBKDF2 慢哈希保护房间口令</div>
+						</div>
+						<div class="stat-box">
+							<div class="stat-val" data-t="stat_pqc_val">ML-KEM-768</div>
+							<div class="stat-label" data-t="stat_pqc_lbl">可选 NIST FIPS 203 后量子混合协商</div>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<!-- 01. 当前部署架构 -->
+			<section class="sec-card" id="sec-arch">
+				<div class="sec-header">
+					<span class="sec-num">01</span>
+					<h2 class="sec-title" data-t="s1_title">当前部署架构：Cloudflare 盲中继</h2>
+				</div>
+				<p class="sec-lead" data-t="s1_lead">vjjj.de 运行在 Cloudflare 全球边缘网络上，由静态前端资源（Assets）与单一内存态 WebSocket 中继（ChatRoom Durable Object）组成，整个后端没有接入任何数据库或云存储。</p>
+				<div class="analogy-box" data-t="s1_analogy">💡 通俗理解：把 Cloudflare 服务器想象成一名「蒙眼快递员」——你的浏览器先把消息装进只有收件人能打开的保险箱，再套一层防拆快递袋交给它。它只负责把包裹转递到同一个房间里，既没有保险箱钥匙，也不会把包裹留底。</div>
+
+				<div class="diagram-wrap">
+					<svg class="tech-svg" viewBox="0 0 820 260" role="img" aria-label="Cloudflare Blind Relay Architecture">
+						<defs>
+							<marker id="arr1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+								<path d="M 0 1 L 10 5 L 0 9 z" fill="var(--nc-accent)" />
+							</marker>
+						</defs>
+						<!-- Client A -->
+						<rect x="16" y="20" width="224" height="176" rx="12" fill="var(--svg-node-bg)" stroke="var(--nc-prompt-user)" stroke-width="1.6" />
+						<text x="128" y="48" text-anchor="middle" fill="var(--nc-prompt-user)" font-size="14" font-weight="700" font-family="var(--nc-font-mono)" data-t="svg1_ca_t">用户 A 浏览器</text>
+						<text x="128" y="68" text-anchor="middle" fill="var(--nc-text-faint)" font-size="11.5" data-t="svg1_ca_s">明文仅存在于此内存</text>
+						<line x1="34" y1="82" x2="222" y2="82" stroke="var(--nc-border)" />
+						<text x="34" y="108" fill="var(--nc-text)" font-size="12" font-family="var(--nc-font-mono)" data-t="svg1_ca_1">1. PBKDF2 口令派生</text>
+						<text x="34" y="136" fill="var(--nc-text)" font-size="12" font-family="var(--nc-font-mono)" data-t="svg1_ca_2">2. X25519 (+ ML-KEM)</text>
+						<text x="34" y="164" fill="var(--nc-text)" font-size="12" font-family="var(--nc-font-mono)" data-t="svg1_ca_3">3. XChaCha20 加密正文</text>
+
+						<!-- Cloudflare Relay -->
+						<rect x="296" y="20" width="228" height="176" rx="12" fill="var(--svg-node-highlight)" stroke="var(--nc-accent)" stroke-width="1.6" stroke-dasharray="5 3" />
+						<text x="410" y="48" text-anchor="middle" fill="var(--nc-accent)" font-size="14" font-weight="700" font-family="var(--nc-font-mono)" data-t="svg1_cf_t">Cloudflare 边缘盲中继</text>
+						<text x="410" y="68" text-anchor="middle" fill="var(--nc-text-faint)" font-size="11.5" data-t="svg1_cf_s">零数据库 · 无法解密正文</text>
+						<line x1="314" y1="82" x2="506" y2="82" stroke="var(--nc-border)" />
+						<text x="314" y="108" fill="var(--nc-text)" font-size="12" font-family="var(--nc-font-mono)" data-t="svg1_cf_1">Worker: Origin + 严格 CSP</text>
+						<text x="314" y="136" fill="var(--nc-text)" font-size="12" font-family="var(--nc-font-mono)" data-t="svg1_cf_2">ChatRoom DO: 内存态转发</text>
+						<text x="314" y="164" fill="var(--nc-text)" font-size="12" font-family="var(--nc-font-mono)" data-t="svg1_cf_3">临时 RSA-2048 (绝不落盘)</text>
+
+						<!-- Client B -->
+						<rect x="580" y="20" width="224" height="176" rx="12" fill="var(--svg-node-bg)" stroke="var(--nc-prompt-user)" stroke-width="1.6" />
+						<text x="692" y="48" text-anchor="middle" fill="var(--nc-prompt-user)" font-size="14" font-weight="700" font-family="var(--nc-font-mono)" data-t="svg1_cb_t">用户 B 浏览器</text>
+						<text x="692" y="68" text-anchor="middle" fill="var(--nc-text-faint)" font-size="11.5" data-t="svg1_cb_s">明文仅存在于此内存</text>
+						<line x1="598" y1="82" x2="786" y2="82" stroke="var(--nc-border)" />
+						<text x="598" y="108" fill="var(--nc-text)" font-size="12" font-family="var(--nc-font-mono)" data-t="svg1_cb_1">1. 验签 + 防重放序号</text>
+						<text x="598" y="136" fill="var(--nc-text)" font-size="12" font-family="var(--nc-font-mono)" data-t="svg1_cb_2">2. 本地解密并渲染</text>
+						<text x="598" y="164" fill="var(--nc-text)" font-size="12" font-family="var(--nc-font-mono)" data-t="svg1_cb_3">3. 阅后即焚 / 离房清空</text>
+
+						<!-- Arrows -->
+						<line x1="244" y1="108" x2="290" y2="108" stroke="var(--nc-accent)" stroke-width="2" marker-end="url(#arr1)" marker-start="url(#arr1)" />
+						<line x1="528" y1="108" x2="574" y2="108" stroke="var(--nc-accent)" stroke-width="2" marker-end="url(#arr1)" marker-start="url(#arr1)" />
+
+						<!-- Wire label bar -->
+						<rect x="90" y="216" width="640" height="30" rx="8" fill="var(--nc-surface-2)" stroke="var(--nc-border)" />
+						<text x="410" y="235" text-anchor="middle" fill="var(--nc-text-muted)" font-size="12" font-family="var(--nc-font-mono)" data-t="svg1_wire">WSS 双层密文帧（外层 AES-256-GCM · 内层 XChaCha20-Poly1305）</text>
+					</svg>
+					<div class="diagram-caption" data-t="s1_cap">图 1 · 当前 vjjj.de（Cloudflare Workers + Durable Object）零知识盲中继拓扑</div>
+				</div>
+
+				<div class="tri-grid">
+					<div class="mini-card">
+						<div class="icon">🛡️</div>
+						<h3 data-t="s1_t1_h">Worker 边缘安全闸口</h3>
+						<p data-t="s1_t1_p">所有连接先经 Worker 校验 Origin（防跨站 WebSocket 劫持）并下发严格 CSP 响应头（禁止任意内联脚本、禁止 iframe 嵌入、禁用地理位置/摄像头/麦克风/录屏权限）。</p>
+					</div>
+					<div class="mini-card">
+						<div class="icon">⚡</div>
+						<h3 data-t="s1_t2_h">纯内存临时中继密钥</h3>
+						<p data-t="s1_t2_p">ChatRoom Durable Object 启动时在内存中生成临时 RSA-2048 密钥（不可导出、绝不落盘到 storage），用于建立外层加密隧道；单房上限 30 人、全站上限 200 并发、单条消息上限 8MB。</p>
+					</div>
+					<div class="mini-card">
+						<div class="icon">💨</div>
+						<h3 data-t="s1_t3_h">零落盘、零历史消息</h3>
+						<p data-t="s1_t3_p">服务端仅在内存中维护当前在线的 socket 映射。没有任何聊天记录表、文件表或用户表；你离开房间或刷新页面后，服务端和本地都不会留下历史记录。</p>
+					</div>
+				</div>
+			</section>
+
+			<!-- 02. 一条消息的加密旅程 -->
+			<section class="sec-card" id="sec-flow">
+				<div class="sec-header">
+					<span class="sec-num">02</span>
+					<h2 class="sec-title" data-t="s2_title">一条消息的完整加密旅程</h2>
+				</div>
+				<p class="sec-lead" data-t="s2_lead">从你输入文字、图片或文件，到对方屏幕显示出来，数据在浏览器本地依次完成 4 道密码学保护，全程明文从未离开过设备内存。</p>
+
+				<div class="diagram-wrap">
+					<svg class="tech-svg" viewBox="0 0 820 132" role="img" aria-label="Message Encryption Flow">
+						<defs>
+							<marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+								<path d="M 0 1 L 10 5 L 0 9 z" fill="var(--nc-prompt-path)" />
+							</marker>
+						</defs>
+						<!-- 5 horizontal pipeline boxes -->
+						<rect x="8" y="24" width="144" height="82" rx="10" fill="var(--svg-node-bg)" stroke="var(--nc-prompt-path)" stroke-width="1.4" />
+						<text x="80" y="54" text-anchor="middle" fill="var(--nc-text)" font-size="12.5" font-weight="700" data-t="svg2_n1_t">房间口令 &amp; 身份</text>
+						<text x="80" y="78" text-anchor="middle" fill="var(--nc-text-faint)" font-size="10.5" font-family="var(--nc-font-mono)" data-t="svg2_n1_s">PBKDF2 30万次 + ECDSA 签名</text>
+
+						<line x1="154" y1="65" x2="170" y2="65" stroke="var(--nc-prompt-path)" stroke-width="1.8" marker-end="url(#arr2)" />
+
+						<rect x="174" y="24" width="144" height="82" rx="10" fill="var(--svg-node-bg)" stroke="var(--nc-prompt-user)" stroke-width="1.4" />
+						<text x="246" y="54" text-anchor="middle" fill="var(--nc-prompt-user)" font-size="12.5" font-weight="700" data-t="svg2_n2_t">内层点对点密文</text>
+						<text x="246" y="78" text-anchor="middle" fill="var(--nc-text-faint)" font-size="10.5" font-family="var(--nc-font-mono)" data-t="svg2_n2_s">XChaCha20-Poly1305 + AAD</text>
+
+						<line x1="320" y1="65" x2="336" y2="65" stroke="var(--nc-prompt-path)" stroke-width="1.8" marker-end="url(#arr2)" />
+
+						<rect x="340" y="24" width="144" height="82" rx="10" fill="var(--svg-node-bg)" stroke="var(--nc-prompt-path)" stroke-width="1.4" />
+						<text x="412" y="54" text-anchor="middle" fill="var(--nc-text)" font-size="12.5" font-weight="700" data-t="svg2_n3_t">外层中继隧道</text>
+						<text x="412" y="78" text-anchor="middle" fill="var(--nc-text-faint)" font-size="10.5" font-family="var(--nc-font-mono)" data-t="svg2_n3_s">ECDH P-384 + AES-256-GCM</text>
+
+						<line x1="486" y1="65" x2="502" y2="65" stroke="var(--nc-prompt-path)" stroke-width="1.8" marker-end="url(#arr2)" />
+
+						<rect x="506" y="24" width="144" height="82" rx="10" fill="var(--svg-node-highlight)" stroke="var(--nc-accent)" stroke-width="1.4" stroke-dasharray="4 3" />
+						<text x="578" y="54" text-anchor="middle" fill="var(--nc-accent)" font-size="12.5" font-weight="700" data-t="svg2_n4_t">Cloudflare 盲转发</text>
+						<text x="578" y="78" text-anchor="middle" fill="var(--nc-text-faint)" font-size="10.5" font-family="var(--nc-font-mono)" data-t="svg2_n4_s">剥离外层 → 仅见内层密文</text>
+
+						<line x1="652" y1="65" x2="668" y2="65" stroke="var(--nc-prompt-path)" stroke-width="1.8" marker-end="url(#arr2)" />
+
+						<rect x="672" y="24" width="140" height="82" rx="10" fill="var(--svg-node-bg)" stroke="var(--nc-prompt-user)" stroke-width="1.4" />
+						<text x="742" y="54" text-anchor="middle" fill="var(--nc-prompt-user)" font-size="12.5" font-weight="700" data-t="svg2_n5_t">对端验签解密</text>
+						<text x="742" y="78" text-anchor="middle" fill="var(--nc-text-faint)" font-size="10.5" font-family="var(--nc-font-mono)" data-t="svg2_n5_s">校验 AAD/序号 → 还原明文</text>
+					</svg>
+					<div class="diagram-caption" data-t="s2_cap">图 2 · 客户端本地加密封包、盲中继转发与接收端验签解密流程</div>
+				</div>
+
+				<div class="steps-grid">
+					<div class="step-card">
+						<span class="step-tag" data-t="s2_st1_t">STEP 1 · 房间口令本地慢哈希</span>
+						<h3 data-t="s2_st1_h">服务端永远不知道你的房间名和密码</h3>
+						<p data-t="s2_st1_p">房间名先经 SHA-256 哈希后作为路由 ID；房间密码则在浏览器本地做 300,000 次 PBKDF2-HMAC-SHA256 迭代，直接混入会话密钥派生。同名但密码不同的房间彻底无法互通。</p>
+					</div>
+					<div class="step-card">
+						<span class="step-tag" data-t="s2_st2_t">STEP 2 · 长期身份签名防掉包</span>
+						<h3 data-t="s2_st2_h">ECDSA P-256 签名 + 分层 TOFU 安全码</h3>
+						<p data-t="s2_st2_p">每次成员交换 X25519 临时公钥时，都会附带本地 ECDSA P-256 长期身份密钥的数字签名。若中继节点企图替换公钥实施中间人攻击，验签会直接失败并拒连；双方还可随时线下核对安全码。</p>
+					</div>
+					<div class="step-card">
+						<span class="step-tag" data-t="s2_st3_t">STEP 3 · 端到端认证加密（AEAD）</span>
+						<h3 data-t="s2_st3_h">XChaCha20-Poly1305 + 方向性 AAD</h3>
+						<p data-t="s2_st3_p">双方通过 X25519 + HKDF-SHA256 派生出独立会话密钥，使用 256-bit 密钥与 192-bit 随机 Nonce 加密正文。密文强制绑定方向标签（A&gt;B）与单调递增序号，任何篡改、重放或反射攻击都会直接报错丢弃。</p>
+					</div>
+					<div class="step-card">
+						<span class="step-tag" data-t="s2_st4_t">STEP 4 · 外层传输隧道封装</span>
+						<h3 data-t="s2_st4_h">ECDH P-384 + AES-256-GCM 链路加密</h3>
+						<p data-t="s2_st4_p">在 HTTPS/WSS 之上，客户端与 Cloudflare Worker 之间还额外建立了一层 ECDH P-384 + AES-256-GCM 信令隧道，隐藏中继控制帧结构并防止链路层篡改。</p>
+					</div>
+				</div>
+			</section>
+
+			<!-- 03. 后量子加密与防降级 -->
+			<section class="sec-card" id="sec-pqc">
+				<div class="sec-header">
+					<span class="sec-num">03</span>
+					<h2 class="sec-title" data-t="s3_title">可选后量子加密（PQC）与防降级机制</h2>
+				</div>
+				<p class="sec-lead" data-t="s3_lead">经典椭圆曲线加密目前非常安全，但未来大规模量子计算机可能破解它。攻击者现在录下加密流量、等未来再解密的威胁被称为「先窃取、后解密（HNDL）」。</p>
+				<div class="analogy-box" data-t="s3_analogy">💡 通俗理解：普通模式是 1 把高强度机械锁（X25519）；开启后量子模式后，会再加 1 把抗量子密码锁（ML-KEM-768）。只要两把锁里哪怕只有一把没被攻破，你的消息依然安全。</div>
+
+				<div class="diagram-wrap">
+					<svg class="tech-svg" viewBox="0 0 820 212" role="img" aria-label="Post-Quantum Hybrid Upgrade Flow">
+						<defs>
+							<marker id="arr3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+								<path d="M 0 1 L 10 5 L 0 9 z" fill="var(--nc-accent)" />
+							</marker>
+							<marker id="arr3w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+								<path d="M 0 1 L 10 5 L 0 9 z" fill="var(--nc-warn)" />
+							</marker>
+						</defs>
+						<!-- Top row: 4 states -->
+						<rect x="14" y="20" width="174" height="74" rx="10" fill="var(--svg-node-bg)" stroke="var(--nc-border-strong)" stroke-width="1.4" />
+						<text x="101" y="48" text-anchor="middle" fill="var(--nc-text)" font-size="13" font-weight="700" data-t="svg3_n1_t">经典会话 (默认)</text>
+						<text x="101" y="70" text-anchor="middle" fill="var(--nc-text-faint)" font-size="11" font-family="var(--nc-font-mono)" data-t="svg3_n1_s">X25519 + XChaCha20</text>
+
+						<line x1="190" y1="57" x2="216" y2="57" stroke="var(--nc-accent)" stroke-width="1.8" marker-end="url(#arr3)" />
+
+						<rect x="220" y="20" width="174" height="74" rx="10" fill="var(--svg-node-bg)" stroke="var(--nc-accent)" stroke-width="1.4" />
+						<text x="307" y="48" text-anchor="middle" fill="var(--nc-accent)" font-size="13" font-weight="700" data-t="svg3_n2_t">点击 🛡 开启 PQC</text>
+						<text x="307" y="70" text-anchor="middle" fill="var(--nc-text-faint)" font-size="11" font-family="var(--nc-font-mono)" data-t="svg3_n2_s">懒加载 ML-KEM-768 WASM</text>
+
+						<line x1="396" y1="57" x2="422" y2="57" stroke="var(--nc-accent)" stroke-width="1.8" marker-end="url(#arr3)" />
+
+						<rect x="426" y="20" width="174" height="74" rx="10" fill="var(--svg-node-bg)" stroke="var(--nc-prompt-path)" stroke-width="1.4" />
+						<text x="513" y="48" text-anchor="middle" fill="var(--nc-text)" font-size="13" font-weight="700" data-t="svg3_n3_t">混合密钥派生</text>
+						<text x="513" y="70" text-anchor="middle" fill="var(--nc-text-faint)" font-size="10.5" font-family="var(--nc-font-mono)" data-t="svg3_n3_s">HKDF(X25519 || ML-KEM || PWD)</text>
+
+						<line x1="602" y1="57" x2="628" y2="57" stroke="var(--nc-accent)" stroke-width="1.8" marker-end="url(#arr3)" />
+
+						<rect x="632" y="20" width="174" height="74" rx="10" fill="var(--svg-node-bg)" stroke="var(--nc-prompt-user)" stroke-width="1.6" />
+						<text x="719" y="48" text-anchor="middle" fill="var(--nc-prompt-user)" font-size="13" font-weight="700" data-t="svg3_n4_t">pqok 显式确认</text>
+						<text x="719" y="70" text-anchor="middle" fill="var(--nc-text-faint)" font-size="11" font-family="var(--nc-font-mono)" data-t="svg3_n4_s">进入抗量子保护 (绿标)</text>
+
+						<!-- Downgrade defense branch -->
+						<path d="M 719 94 L 719 156 L 598 156" fill="none" stroke="var(--nc-warn)" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arr3w)" />
+						<rect x="220" y="124" width="372" height="66" rx="10" fill="var(--svg-node-highlight)" stroke="var(--nc-warn)" stroke-width="1.5" />
+						<text x="406" y="150" text-anchor="middle" fill="var(--nc-warn)" font-size="13" font-weight="700" data-t="svg3_n5_t">防静默降级隔离</text>
+						<text x="406" y="172" text-anchor="middle" fill="var(--nc-text-muted)" font-size="11.5" font-family="var(--nc-font-mono)" data-t="svg3_n5_s">若对端降级 → 锁定 pqKey 拒绝经典消息</text>
+					</svg>
+					<div class="diagram-caption" data-t="s3_cap">图 3 · X25519 + ML-KEM-768 混合升级、显式密钥确认与防静默降级隔离流程</div>
+				</div>
+
+				<div class="steps-grid">
+					<div class="step-card">
+						<span class="step-tag" data-t="s3_st1_t">按需懒加载 · 零平时负担</span>
+						<h3 data-t="s3_st1_h">默认关闭，点击顶栏 🛡 一键开启</h3>
+						<p data-t="s3_st1_p">平时不下载后量子模块；只有当你需要长期抗量子保密时，浏览器才按需加载约 0.6–1MB 的 ML-KEM-768（NIST FIPS 203）WebAssembly 模块并在房间内原地重协商，无需刷新页面。</p>
+					</div>
+					<div class="step-card">
+						<span class="step-tag" data-t="s3_st2_t">强防降级 · 拒绝静默退回</span>
+						<h3 data-t="s3_st2_h">锁定 pqKey + 可选 PQC-only 隔离</h3>
+						<p data-t="s3_st2_p">套件标识被硬绑定进 HKDF 密钥派生，并通过 pqok 包做显式密钥确认。若对端主动降级，本端会锁定 pqKey 并隔离对方，绝不静默退回经典模式；开启「仅后量子」后，未升级成员只会看到加密占位提示，杜绝经典副本泄露。</p>
+					</div>
+				</div>
+			</section>
+
+			<!-- 04. 阅后即焚、一键撤回与离房销毁 -->
+			<section class="sec-card" id="sec-burn">
+				<div class="sec-header">
+					<span class="sec-num">04</span>
+					<h2 class="sec-title" data-t="s4_title">阅后即焚、一键撤回与离房销毁</h2>
+				</div>
+				<p class="sec-lead" data-t="s4_lead">除了传输加密，AegisChat 还提供面向会话内存的即时销毁机制，确保敏感消息不会在双端屏幕或浏览器缓存中停留。</p>
+
+				<div class="diagram-wrap">
+					<svg class="tech-svg" viewBox="0 0 820 220" role="img" aria-label="Ephemeral Cleanup Flow">
+						<defs>
+							<marker id="arr4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+								<path d="M 0 1 L 10 5 L 0 9 z" fill="var(--nc-warn)" />
+							</marker>
+						</defs>
+						<!-- 3 triggers -->
+						<rect x="20" y="18" width="240" height="72" rx="10" fill="var(--svg-node-bg)" stroke="var(--nc-warn)" stroke-width="1.5" />
+						<text x="140" y="46" text-anchor="middle" fill="var(--nc-warn)" font-size="13" font-weight="700" data-t="svg4_t1_t">🔥 1-10s 阅后即焚</text>
+						<text x="140" y="68" text-anchor="middle" fill="var(--nc-text-faint)" font-size="11.5" data-t="svg4_t1_s">接收端可见时才启动读秒</text>
+
+						<rect x="290" y="18" width="240" height="72" rx="10" fill="var(--svg-node-bg)" stroke="var(--nc-accent)" stroke-width="1.5" />
+						<text x="410" y="46" text-anchor="middle" fill="var(--nc-accent)" font-size="13" font-weight="700" data-t="svg4_t2_t">🧹 一键撤回</text>
+						<text x="410" y="68" text-anchor="middle" fill="var(--nc-text-faint)" font-size="11.5" data-t="svg4_t2_s">广播 recall_all 控制指令</text>
+
+						<rect x="560" y="18" width="240" height="72" rx="10" fill="var(--svg-node-bg)" stroke="var(--nc-prompt-path)" stroke-width="1.5" />
+						<text x="680" y="46" text-anchor="middle" fill="var(--nc-prompt-path)" font-size="13" font-weight="700" data-t="svg4_t3_t">🚪 离开房间 / 关页</text>
+						<text x="680" y="68" text-anchor="middle" fill="var(--nc-text-faint)" font-size="11.5" data-t="svg4_t3_s">复用服务端 l- 离开广播</text>
+
+						<!-- Converging arrows -->
+						<path d="M 140 90 L 140 114 L 410 114 L 410 132" fill="none" stroke="var(--nc-warn)" stroke-width="1.6" marker-end="url(#arr4)" />
+						<line x1="410" y1="90" x2="410" y2="132" stroke="var(--nc-warn)" stroke-width="1.6" marker-end="url(#arr4)" />
+						<path d="M 680 90 L 680 114 L 410 114" fill="none" stroke="var(--nc-warn)" stroke-width="1.6" />
+
+						<!-- Unified wipe box -->
+						<rect x="90" y="138" width="640" height="66" rx="12" fill="var(--svg-node-highlight)" stroke="var(--nc-prompt-user)" stroke-width="1.6" />
+						<text x="410" y="164" text-anchor="middle" fill="var(--nc-prompt-user)" font-size="14" font-weight="700" data-t="svg4_out_t">统一本地彻底清理闭环</text>
+						<text x="410" y="188" text-anchor="middle" fill="var(--nc-text-muted)" font-size="12" font-family="var(--nc-font-mono)" data-t="svg4_out_s">移除 DOM 气泡 · 清空内存数组 · 释放文件分片缓存 · 关闭全屏图片预览</text>
+					</svg>
+					<div class="diagram-caption" data-t="s4_cap">图 4 · 三种即时销毁机制的触发条件与清理闭环</div>
+				</div>
+
+				<div class="tri-grid">
+					<div class="mini-card">
+						<h3 data-t="s4_c1_h">🔥 1–10s 阅后即焚（可见后计时）</h3>
+						<p data-t="s4_c1_p">长按（或右键）发送按钮设定 1–10 秒查看时间。考虑到网络延迟，倒计时在接收端「页面处于前台且该房间可见」时才启动；桌面通知自动隐藏正文为 [阅后即焚消息]。</p>
+					</div>
+					<div class="mini-card">
+						<h3 data-t="s4_c2_h">🧹 一键撤回自己全部消息</h3>
+						<p data-t="s4_c2_p">点击顶栏撤回按钮，向房间内所有已建连对端广播加密的 recall_all 指令（按底层已认证 clientId 校验，无法伪造），双端立即清除文字、图片、全屏预览窗与文件分片缓存。</p>
+					</div>
+					<div class="mini-card">
+						<h3 data-t="s4_c3_h">🚪 离开房间自动销毁</h3>
+						<p data-t="s4_c3_p">无论是点「退出」还是直接关闭浏览器标签页，服务端广播离开事件 l- 后，房间内其他成员会自动销毁你此前发送的全部消息与未下载的文件缓存。</p>
+					</div>
+				</div>
+			</section>
+
+			<!-- 05. 透明的安全边界 -->
+			<section class="sec-card" id="sec-bounds">
+				<div class="sec-header">
+					<span class="sec-num">05</span>
+					<h2 class="sec-title" data-t="s5_title">诚实透明的安全边界：能防什么 vs 不能防什么</h2>
+				</div>
+				<p class="sec-lead" data-t="s5_lead">没有任何系统是“绝对无敌”的。真正值得信任的安全工具，应该把能力边界如实告诉你，而不是夸大宣传。</p>
+
+				<div class="table-wrap">
+					<table class="tech-table">
+						<thead>
+							<tr>
+								<th data-t="th_threat">安全场景 / 威胁</th>
+								<th data-t="th_status">防护状态</th>
+								<th data-t="th_detail">技术依据与客观说明</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td data-t="b1_t">服务端 / 运营商窃听或篡改聊天正文与文件</td>
+								<td><span class="pill pill-ok" data-t="b1_s">完全防御</span></td>
+								<td data-t="b1_d">端到端 XChaCha20-Poly1305 AEAD + 方向性 AAD，中继仅见密文，改 1 比特即验签失败。</td>
+							</tr>
+							<tr>
+								<td data-t="b2_t">服务器被黑客入侵或要求导出历史聊天库</td>
+								<td><span class="pill pill-ok" data-t="b2_s">完全防御</span></td>
+								<td data-t="b2_d">无数据库架构，Cloudflare Durable Object 仅存内存态在线连接，无任何历史消息可导出。</td>
+							</tr>
+							<tr>
+								<td data-t="b3_t">恶意中继掉包公钥或静默降级后量子加密</td>
+								<td><span class="pill pill-ok" data-t="b3_s">完全防御</span></td>
+								<td data-t="b3_d">ECDSA P-256 握手签名 + TOFU 安全码 + HKDF 套件绑定与降级隔离。</td>
+							</tr>
+							<tr>
+								<td data-t="b4_t">攻击者长期录包，等待未来量子计算机破解（HNDL）</td>
+								<td><span class="pill pill-pqc" data-t="b4_s">开启 PQC 防御</span></td>
+								<td data-t="b4_d">开启 🛡 后量子模式后采用 X25519 + ML-KEM-768 混合派生；但不追溯保护开启前的旧消息。</td>
+							</tr>
+							<tr>
+								<td data-t="b5_t">网络元数据（IP、在线时间、房间活跃度、密文大小）</td>
+								<td><span class="pill pill-warn" data-t="b5_s">架构固有边界</span></td>
+								<td data-t="b5_d">盲中继必须知道连接来源与目标房间哈希才能转发。如需隐藏真实 IP，请配合 VPN 或 Tor 使用。</td>
+							</tr>
+							<tr>
+								<td data-t="b6_t">接收方本人用手机拍照、物理录屏或手动复制保存</td>
+								<td><span class="pill pill-warn" data-t="b6_s">无法技术杜绝</span></td>
+								<td data-t="b6_d">已屏蔽浏览器打印/导出 PDF 与 display-capture 权限，但无法阻止受信端设备外的物理拍摄；请只与信任的人通信。</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
+
+			<!-- 06. 零代码自证指南 -->
+			<section class="sec-card" id="sec-verify">
+				<div class="sec-header">
+					<span class="sec-num">06</span>
+					<h2 class="sec-title" data-t="s6_title">给小白的「3 步零代码自证指南」</h2>
+				</div>
+				<p class="sec-lead" data-t="s6_lead">不需要懂编程，只需用浏览器自带的开发者工具，3 分钟就能亲眼验证我们没有说谎。</p>
+
+				<div class="verify-list">
+					<div class="verify-item">
+						<span class="verify-idx">1</span>
+						<div>
+							<h3 data-t="v1_h">亲眼看到发出去的全是密文</h3>
+							<p data-t="v1_p">在电脑浏览器按 F12 打开开发者工具 → 切到 Network（网络）→ 筛选 WS（WebSocket）→ 点击连接后切到 Messages（消息）。在房间里发一句 "hello"，你会发现传给服务器的只有一串随机加密字符，完全找不到 "hello" 或你的房间密码。</p>
+						</div>
+					</div>
+					<div class="verify-item">
+						<span class="verify-idx">2</span>
+						<div>
+							<h3 data-t="v2_h">确认没有数据库与第三方追踪脚本</h3>
+							<p data-t="v2_p">在 Network（网络）面板刷新首页，你会看到所有 JS、CSS、字体和表情包全部来自当前域名 vjjj.de，没有任何第三方统计、广告或外部 CDN 请求。</p>
+						</div>
+					</div>
+					<div class="verify-item">
+						<span class="verify-idx">3</span>
+						<div>
+							<h3 data-t="v3_h">一键核对「公开源码 = 线上运行代码」</h3>
+							<p data-t="v3_p">点击下方按钮打开 /source/ 源码审计页，既可以像 GitHub 一样在线浏览全部代码、下载确定性打包的 source.zip，也可以在「审计与哈希核验」中比对浏览器正在运行的每个 JS/CSS 文件的 SHA-256 哈希值。</p>
+							<div style="margin-top: 12px;">
+								<a class="nav-btn primary" href="/source/" target="_blank" rel="noopener" data-t="v3_btn">前往 /source/ 源码审计页 →</a>
+							</div>
+						</div>
+					</div>
+				</div>
+			</section>
+
+			<footer class="tech-footer">
+				<span data-t="footer_note">本页仅描述 vjjj.de 当前 Cloudflare Workers 部署版本 · ISC 开源协议</span>
+				<div class="footer-links">
+					<a href="/" data-t="footer_home">返回聊天首页</a>
+					<a href="/source/" target="_blank" rel="noopener" data-t="footer_source">源码审计</a>
+					<span>&copy; 2026 VJJJ.DE</span>
+				</div>
+			</footer>
+		</main>
+	</div>
+
+	<script type="module" src="./js/tech.js"></script>
+</body>
+</html>

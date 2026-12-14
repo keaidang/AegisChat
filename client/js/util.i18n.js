@@ -40,6 +40,7 @@ const LANGUAGES = {
 			'ui.tagline_prefix': 'End-to-End Encrypted · Burn After Reading · Optional',
 			'ui.tagline_pqc': 'Post-Quantum (PQC)',
 			'ui.status_line': '[E2EE] Zero-Knowledge Blind Relay · Ephemeral · ML-KEM-768',
+			'ui.tech_guide': 'Tech Details',
 			'ui.source_audit': 'Source Audit',
 			// Post-quantum mode
 			'quantum.menu_enable': 'Enable post-quantum encryption',
@@ -273,6 +274,7 @@ const LANGUAGES = {
 			'ui.tagline_prefix': '端到端加密 · 阅后即焚 · 可选',
 			'ui.tagline_pqc': '后量子加密(PQC)',
 			'ui.status_line': '[E2EE] 零知识盲中继 · 阅后即焚 · ML-KEM-768',
+			'ui.tech_guide': '技术详解',
 			'ui.source_audit': '开源审计',
 			// 后量子模式
 			'quantum.menu_enable': '开启后量子加密',
