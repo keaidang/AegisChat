@@ -207,6 +207,21 @@ const LANGUAGES = {
 			'help.tip_security_reminder_desc': 'Both room name and password must be exactly the same to enter the same room',
 			'help.tip_password_strategy': 'Password Strategy',
 			'help.tip_password_strategy_desc': 'Recommend using strong passwords containing letters, numbers and symbols',
+
+			// Legal & compliance notice
+			'legal.banner': 'By using this service, you agree to comply with all applicable laws in your jurisdiction.',
+			'legal.link': 'Legal Notice',
+			'legal.title': 'Legal & Compliance Notice (VJJJ.DE / AegisChat)',
+			'legal.sec1_t': '1. Purpose & Technical Neutrality',
+			'legal.sec1_b': 'This site (vjjj.de) is an open-source (ISC-licensed) end-to-end encrypted (E2EE) communication tool provided for legitimate privacy protection, security research, and technical exchange.',
+			'legal.sec2_t': '2. Compliance with Local Laws',
+			'legal.sec2_b': 'You are solely responsible for ensuring that your use of this service complies with all applicable laws and regulations in your jurisdiction (and your peers\' jurisdictions). If the use of encrypted communication tools is restricted or prohibited in your region, please do not use this service.',
+			'legal.sec3_t': '3. Zero-Knowledge Architecture & Liability',
+			'legal.sec3_b': 'All encryption and decryption happen locally on client devices with no message database. The relay server only forwards ciphertext, holds no decryption keys, and cannot view, moderate, or recover any content. Users bear sole legal responsibility for all content they transmit; the operator and contributors assume no liability for user conduct.',
+			'legal.sec4_t': '4. Service "As Is"',
+			'legal.sec4_b': 'This service is provided "AS IS" without warranty of any kind. The operator reserves the right to restrict access or discontinue the service at any time without prior notice.',
+			'legal.sec5_t': '5. Contact',
+			'legal.sec5_b': 'For compliance inquiries or infrastructure-level reports, please contact: abuse@vjjj.de.',
 		}
 	},
 	zh: {
@@ -414,6 +429,21 @@ const LANGUAGES = {
 			'help.tip_security_reminder_desc': '房间名和密码都需要完全一致才能进入同一个房间',
 			'help.tip_password_strategy': '密码策略',
 			'help.tip_password_strategy_desc': '建议使用包含字母、数字和符号的强密码',
+
+			// Legal & compliance notice
+			'legal.banner': '使用本服务即表示您承诺遵守所在国家及地区的适用法律法规。',
+			'legal.link': '合规声明',
+			'legal.title': '合规与免责声明（VJJJ.DE / AegisChat）',
+			'legal.sec1_t': '1. 工具定位与技术中立',
+			'legal.sec1_b': '本站（vjjj.de）是基于开源协议（ISC）部署的端到端加密（E2EE）通信工具，仅用于合法的个人隐私保护、安全研究与技术交流。',
+			'legal.sec2_t': '2. 遵守所在地法律',
+			'legal.sec2_b': '使用本服务前，请确保您及通信双方的使用行为符合各自所在国家及地区的全部适用法律法规。若您所在地区的法律对加密通信工具的使用有特殊限制或禁止性规定，请勿使用本服务。',
+			'legal.sec3_t': '3. 零知识架构与责任边界',
+			'legal.sec3_b': '本系统采用客户端本地加密与无数据库设计，中继节点仅转发密文，不持有解密密钥，无法查看、审查或恢复任何通信内容。用户对其发送、接收及分享的全部内容自行承担独立法律责任，本站及开源贡献者不承担任何连带责任。',
+			'legal.sec4_t': '4. 服务现状与终止权利',
+			'legal.sec4_b': '本服务按“现状（AS IS）”提供，不作可用性或持续运营承诺。运营方保留在必要时随时调整、限制访问或停止服务的权利。',
+			'legal.sec5_t': '5. 联系与反馈',
+			'legal.sec5_b': '如有合规咨询或基础设施层面的滥用反馈，请联系：abuse@vjjj.de。',
 		}
 	}
 };

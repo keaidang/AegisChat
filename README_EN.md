@@ -209,9 +209,13 @@ AegisChat is a fork (derivative work) of **[shuaiplus/NodeCrypt](https://github.
 
 > Note: the original NodeCrypt design, three-layer crypto approach, and core implementation belong to the upstream author shuaiplus; the above are VJJJ.DE's incremental changes.
 
-## ⚠️ Disclaimer
+## ⚠️ Legal & Compliance Notice
 
-This project is for educational and technical research purposes only and must not be used for any illegal or criminal activities. Users should comply with the relevant laws and regulations of their country and region. The project author assumes no legal responsibility for any consequences arising from the use of this software. Please use this project legally and compliantly.
+1. **Purpose & Technical Neutrality**: This project and deployed service (`vjjj.de`) provide an open-source (ISC-licensed) end-to-end encrypted (E2EE) communication tool for legitimate privacy protection, security research, and technical exchange.
+2. **Compliance with Local Laws**: You are solely responsible for ensuring that your use of this service complies with all applicable laws and regulations in your jurisdiction (and your peers' jurisdictions). If the use of encrypted communication tools is restricted or prohibited in your region, please do not use this service.
+3. **Zero-Knowledge Architecture & Liability**: All encryption and decryption occur locally on client devices with no message database. The relay server only forwards ciphertext, holds no decryption keys, and cannot view, moderate, or recover any content. Users bear sole legal responsibility for all content they transmit; the operator and contributors assume no liability for user conduct.
+4. **Service "As Is"**: This service is provided "AS IS" without warranty of any kind. The operator reserves the right to restrict access or discontinue the service at any time without prior notice.
+5. **Contact**: For compliance inquiries or infrastructure-level reports, please contact: `abuse@vjjj.de`.
 
 ---
 

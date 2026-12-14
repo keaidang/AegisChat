@@ -421,6 +421,35 @@ body.login-page .login-btn:active,
 	font-weight: 700;
 }
 
+/* ====== 登录区合规单行提示 ====== */
+.legal-banner {
+	width: 100%;
+	max-width: 392px;
+	margin: 12px auto 0;
+	text-align: center;
+	font-family: var(--nc-font-mono);
+	font-size: 11px;
+	line-height: 1.55;
+	color: var(--nc-text-faint);
+}
+
+.legal-inline-link {
+	background: none;
+	border: none;
+	padding: 0 2px;
+	margin-left: 4px;
+	color: var(--nc-text-muted);
+	font-family: inherit;
+	font-size: inherit;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+
+.legal-inline-link:hover {
+	color: var(--nc-accent);
+}
+
 /* ====== 底部状态栏 ====== */
 body.login-page .powered-by {
 	margin-top: 22px;
@@ -472,7 +501,8 @@ body.login-page .powered-by .powered-link:hover {
 	.brand-tagline { margin-top: 10px; font-size: 14.5px; }
 
 	body.login-page .flip-card,
-	.quick-start { max-width: 440px; }
+	.quick-start,
+	.legal-banner { max-width: 440px; }
 	body.login-page .flip-card { height: 364px; }
 
 	.term-header { height: 42px; padding: 0 14px; }

@@ -82,6 +82,7 @@ import {	renderUserList,       // 渲染用户列表 / Render user list
 	quickStartPublic,     // 快速开始(公开) / Quick start (public)
 	quickStartEncrypted,  // 快速开始(加密) / Quick start (encrypted)
 	openAppointmentModal, // 预约房间 / Appointment
+	openLegalNoticeModal, // 合规与免责声明 / Legal & compliance notice
 	setupSendBurnControl, // 长按发送按钮设置 1-10s 阅后即焚
 	updateBurnButtonUI    // 刷新发送按钮阅后即焚徽标
 } from './ui.js';
@@ -146,6 +147,16 @@ window.addEventListener('DOMContentLoaded', () => {
 	// 页脚源码链接可配置 / configurable source-audit link
 	const srcLink = document.getElementById('source-link');
 	if (srcLink && window.config && window.config.sourceUrl) srcLink.href = window.config.sourceUrl;
+	// 合规与免责声明弹窗入口 / Legal & compliance modal triggers
+	const bindLegalTrigger = (el) => {
+		if (!el) return;
+		el.addEventListener('click', (e) => {
+			e.preventDefault();
+			openLegalNoticeModal();
+		});
+	};
+	bindLegalTrigger(document.getElementById('legal-link'));
+	bindLegalTrigger(document.getElementById('legal-inline-link'));
 	// 登录表单的输入过滤(userName/roomName 去空白符号,password 保留符号)已统一在 initLoginForm / regenerateLoginForm 中绑定
 	
 	// 初始化翻转卡片功能 / Initialize flip card functionality

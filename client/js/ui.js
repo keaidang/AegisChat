@@ -1269,6 +1269,29 @@ export function openPqExplainModal() {
 	overlay.querySelector('.q-ok').onclick = close;
 }
 
+// 合规与免责声明弹窗:从登录区单行提示或页脚"合规声明"点击进入。
+export function openLegalNoticeModal() {
+	const section = (title, body) => `
+		<div style="margin-bottom:14px;">
+			<div class="q-explain-sec-title">${escapeHTML(title)}</div>
+			<div class="q-explain-sec-body">${escapeHTML(body)}</div>
+		</div>`;
+	const { overlay, close } = modalShell(`
+		<h1 class="q-modal-head">⚖️ ${escapeHTML(t('legal.title', 'Legal & Compliance Notice (VJJJ.DE / AegisChat)'))}</h1>
+		<div class="q-explain-scroll">
+			${section(t('legal.sec1_t', ''), t('legal.sec1_b', ''))}
+			${section(t('legal.sec2_t', ''), t('legal.sec2_b', ''))}
+			${section(t('legal.sec3_t', ''), t('legal.sec3_b', ''))}
+			${section(t('legal.sec4_t', ''), t('legal.sec4_b', ''))}
+			${section(t('legal.sec5_t', ''), t('legal.sec5_b', ''))}
+		</div>
+		<div class="q-modal-actions">
+			<button class="q-ok q-btn q-btn-primary">${escapeHTML(t('quantum.explain_close', 'Got it'))}</button>
+		</div>
+	`, 'aegis@node: ~/legal');
+	overlay.querySelector('.q-ok').onclick = close;
+}
+
 // 关闭需显式本地授权(对应"降级只能由本地 force"铁律)。
 export function openQuantumDisableModal() {
 	const chat = getActiveChat();
