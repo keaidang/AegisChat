@@ -37,6 +37,10 @@ On top of that, AegisChat offers **two security levels**, switchable per room:
 
 - **Classical mode (default)**: Curve25519 end-to-end key agreement + XChaCha20-Poly1305 AEAD for message bodies. Works out of the box with zero extra overhead.
 - **🛡 Post-quantum mode (optional)**: layers **X25519 + ML-KEM-768 hybrid key agreement** (the NIST-standardized post-quantum KEM) on top of the classical base, defending against "harvest-now, decrypt-later (HNDL)" attacks. Enabling it requires all members to re-negotiate in place, and the server **cannot silently downgrade**.
+- **🔥 Ephemeral Messaging (Burn-after-Reading, Recall & Purge-on-Leave)**:
+  - **1–10s Burn-after-reading**: Long-press (≥ 420ms) or right-click the Send button to arm a `1–10s` countdown for text, images, and files. The timer starts **only after the recipient views the message** (with background-tab resume expiry handling), notifications mask the body (`[Burn-after-reading message]`), and expired items are purged from chat history, DOM, and `fileTransfers`.
+  - **One-click recall (`recall_all`)**: Click **Recall** in the room header to wipe all messages and files you sent in that room across all connected peers (including in-flight chunked transfers and peers in PQ-only rooms).
+  - **Purge on leave**: When a peer leaves or disconnects, their sent messages and file transfer caches in that room are automatically destroyed.
 
 ### System Architecture
 - **Frontend**: ES6+ modular JavaScript, no framework; the post-quantum module is lazily loaded (never downloaded if disabled)
@@ -198,6 +202,7 @@ AegisChat is a fork (derivative work) of **[shuaiplus/NodeCrypt](https://github.
 - **Message authentication (H2)**: client messages upgraded from unauthenticated ChaCha20 to **XChaCha20-Poly1305 (AEAD + directional AAD + replay protection)**, relay channel upgraded from AES-CBC to **AES-256-GCM**; post-quantum key derivation via **HKDF** (domain separation + key confirmation).
 - **Identity authentication (H1)**: long-term identity key (ECDSA P-256) **signs the handshake; peers verify** and reject tampered keys; pairwise out-of-band safety number.
 - **PQC-only mode**: room-level toggle so non-upgraded members only see a placeholder, eliminating the classical-copy leak.
+- **🔥 Ephemeral messaging**: 1–10s view-triggered burn-after-reading (hold/right-click Send), one-click `recall_all` for sent messages/files, and automatic purge-on-leave.
 - **Quick start**: public room / encrypted room (random strong credentials + auto-copied share link) / **appointment room (QR of the join link, save/print)**.
 - **Static source-audit page**: auditable source browser at `/source/` with deterministic `source.zip`, `SHA256SUMS`, and a deployed-asset hash attestation chain.
 - Various upstream fixes (dark mode, language default, connection/negotiation timing).

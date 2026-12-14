@@ -132,7 +132,7 @@
 
 	// ---- GitHub-style Markdown Renderer (XSS-safe: createTextNode only) ----
 	function mdInline(str, parent) {
-		var re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*)|(\[[^\]]+\]\([^)]+\))/g;
+		var re = /(`[^`]+`)|(\*\*[\s\S]+?\*\*)|(\*[^*]+\*)|(\[[^\]]+\]\([^)]+\))/g;
 		var last = 0, m;
 		while ((m = re.exec(str))) {
 			if (m.index > last) parent.appendChild(document.createTextNode(str.slice(last, m.index)));
@@ -140,9 +140,13 @@
 			if (tok.charAt(0) === '`') {
 				parent.appendChild(el('code', 'md-inline-code mono', tok.slice(1, -1)));
 			} else if (tok.indexOf('**') === 0) {
-				parent.appendChild(el('strong', 'md-strong', tok.slice(2, -2)));
+				var st = el('strong', 'md-strong');
+				mdInline(tok.slice(2, -2), st);
+				parent.appendChild(st);
 			} else if (tok.charAt(0) === '*') {
-				parent.appendChild(el('em', null, tok.slice(1, -1)));
+				var em = el('em', null);
+				mdInline(tok.slice(1, -1), em);
+				parent.appendChild(em);
 			} else if (tok.charAt(0) === '[') {
 				var lm = tok.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
 				if (lm) {
@@ -151,7 +155,7 @@
 						a.href = lm[2];
 						if (/^https?:/i.test(lm[2])) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
 					}
-					a.textContent = lm[1];
+					mdInline(lm[1], a);
 					parent.appendChild(a);
 				}
 			}
@@ -159,14 +163,32 @@
 		}
 		if (last < str.length) parent.appendChild(document.createTextNode(str.slice(last)));
 	}
+	function splitTableRow(line) {
+		var s = line.trim();
+		if (s.charAt(0) === '|') s = s.slice(1);
+		if (s.length && s.charAt(s.length - 1) === '|') s = s.slice(0, -1);
+		return s.split('|').map(function (c) { return c.trim(); });
+	}
+	function isTableSep(line) {
+		if (!/\|/.test(line)) return false;
+		var cells = splitTableRow(line);
+		return cells.length > 0 && cells.every(function (c) { return /^:?-{3,}:?$/.test(c); });
+	}
 	function renderMarkdown(text, container) {
 		container.innerHTML = '';
-		var lines = text.split('\n'), i = 0;
+		var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n'), i = 0;
 		while (i < lines.length) {
 			var line = lines[i];
-			if (/^```/.test(line)) {
+			var fenceOpen = line.match(/^(\s*)```/);
+			if (fenceOpen) {
+				var indent = fenceOpen[1] || '';
 				var buf = []; i++;
-				while (i < lines.length && !/^```/.test(lines[i])) { buf.push(lines[i]); i++; }
+				while (i < lines.length && !/^\s*```/.test(lines[i])) {
+					var cl = lines[i];
+					if (indent && cl.indexOf(indent) === 0) cl = cl.slice(indent.length);
+					buf.push(cl);
+					i++;
+				}
 				i++;
 				var pre = el('pre', 'md-code');
 				pre.appendChild(el('code', 'mono', buf.join('\n')));
@@ -183,6 +205,33 @@
 				continue;
 			}
 			if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { container.appendChild(el('hr', 'md-hr')); i++; continue; }
+			if (/\|/.test(line) && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+				var tbl = el('table', 'md-table');
+				var thead = document.createElement('thead');
+				var htr = document.createElement('tr');
+				splitTableRow(line).forEach(function (cell) {
+					var th = document.createElement('th');
+					mdInline(cell, th);
+					htr.appendChild(th);
+				});
+				thead.appendChild(htr);
+				tbl.appendChild(thead);
+				i += 2;
+				var tbody = document.createElement('tbody');
+				while (i < lines.length && /\|/.test(lines[i]) && lines[i].trim() !== '') {
+					var btr = document.createElement('tr');
+					splitTableRow(lines[i]).forEach(function (cell) {
+						var td = document.createElement('td');
+						mdInline(cell, td);
+						btr.appendChild(td);
+					});
+					tbody.appendChild(btr);
+					i++;
+				}
+				tbl.appendChild(tbody);
+				container.appendChild(tbl);
+				continue;
+			}
 			if (/^>\s?/.test(line)) {
 				var bq = el('blockquote', 'md-quote');
 				mdInline(line.replace(/^>\s?/, ''), bq);
@@ -201,8 +250,10 @@
 				container.appendChild(ul);
 				continue;
 			}
-			if (/^\s*\d+\.\s+/.test(line)) {
+			var olStart = line.match(/^\s*(\d+)\.\s+/);
+			if (olStart) {
 				var ol = el('ol', 'md-ol');
+				if (parseInt(olStart[1], 10) > 1) ol.setAttribute('start', olStart[1]);
 				while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
 					var li2 = el('li');
 					mdInline(lines[i].replace(/^\s*\d+\.\s+/, ''), li2);
@@ -215,7 +266,7 @@
 			if (line.trim() === '') { i++; continue; }
 			var para = el('p', 'md-p');
 			var ptext = [];
-			while (i < lines.length && lines[i].trim() !== '' && !/^(#{1,6}\s|```|\s*[-*+]\s|\s*\d+\.\s|>)/.test(lines[i])) {
+			while (i < lines.length && lines[i].trim() !== '' && !/^(#{1,6}\s|\s*```|\s*[-*+]\s|\s*\d+\.\s|>|\s*(-{3,}|\*{3,}|_{3,})\s*$)/.test(lines[i]) && !(/\|/.test(lines[i]) && i + 1 < lines.length && isTableSep(lines[i + 1]))) {
 				ptext.push(lines[i]);
 				i++;
 			}

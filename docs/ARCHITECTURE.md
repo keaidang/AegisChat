@@ -228,6 +228,11 @@ stateDiagram-v2
 - 重构 `/source/` 为类 GitHub 仓库浏览界面（文件树、首页自动渲染 `README.md`、带行号代码阅读器、独立的“审计与哈希核验”标签页）。
 - 重写 `README.md` 与 `LICENSE`，提供基于 `source.zip` 下载与 SHA-256 校验的完全去中心化自托管部署指南（Cloudflare Workers / Docker / 本地开发）。
 
+### 5.6 阅后即焚、一键撤回与离开销毁（Ephemeral Messaging）
+- **1–10 秒阅后即焚（`burnTtl`）**：`setupSendBurnControl` 支持发送按钮长按（≥ 420ms）或右键弹出 `1–10s` 倒计时选择器（附输入提示条与占位符状态提示）；接收端严格校验 `burnTtl` 为 `1–10` 整数，倒计时仅在对应房间激活且消息可见时启动（`burnExpiresAt`），并在切回前台/切回房间时立即结算过期消息；通知提示自动遮蔽正文为 `[阅后即焚消息]`。
+- **一键撤回（`recall_all`）**：发送端通过 `sendRecallAll()` 广播 `recall_all` 控制指令（在 `pqOnly` 模式下亦对已建连对端放行），双端同步清除该发送者在本房间的文本、图片、DOM 节点及 `fileTransfers` 缓存，并通过递增 `purgeEpoch` 中断在途文件分片发送。
+- **离开房间自动销毁**：对端断开或主动离开时调用 `purgePeerMessages(..., { reason: 'leave' })` 清理其消息与文件缓存，并提示 `离开了对话（其发送的消息已自动销毁）`。
+
 ---
 
 ## 6. 核心源码文件索引
