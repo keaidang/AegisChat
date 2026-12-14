@@ -22,7 +22,8 @@ import {
 	removeClass
 } from './util.dom.js';
 import {
-	formatFileSize
+	formatFileSize,
+	purgeFileTransfers
 } from './util.file.js';
 import {
 	t
@@ -44,6 +45,173 @@ function renderSafeImgTag(src) {
 	return `<img src="${escapeHTML(clean)}" alt="image" class="bubble-img">`;
 }
 
+let msgLocalSeq = 0;
+export function nextMsgLocalId() {
+	return 'm_' + (++msgLocalSeq);
+}
+
+let activeImageModal = null;
+export function closeImageModalIfMatching(srcSet) {
+	if (!activeImageModal) return;
+	if (!srcSet || srcSet.has(activeImageModal.src)) {
+		activeImageModal.close();
+	}
+}
+
+export function collectMessageMedia(msg, fileIds, imageSrcs) {
+	if (!msg) return;
+	const data = msg.text;
+	if (data && typeof data === 'object') {
+		if (typeof data.fileId === 'string' && data.fileId) {
+			fileIds.add(data.fileId);
+		}
+		if (Array.isArray(data.images)) {
+			for (const src of data.images) {
+				const clean = sanitizeImageSrc(src);
+				if (clean) imageSrcs.add(clean);
+			}
+		}
+		if (typeof data.image === 'string') {
+			const clean = sanitizeImageSrc(data.image);
+			if (clean) imageSrcs.add(clean);
+		}
+	} else if ((msg.msgType === 'image' || msg.msgType === 'image_private') && typeof data === 'string') {
+		const clean = sanitizeImageSrc(data);
+		if (clean) imageSrcs.add(clean);
+	}
+}
+
+export function removeSenderMessagesFromDOM(senderId) {
+	const chatArea = $id('chat-area');
+	if (!chatArea || !senderId) return;
+	const nodes = chatArea.querySelectorAll(`[data-sender-id="${CSS.escape(String(senderId))}"]`);
+	nodes.forEach(node => node.remove());
+}
+
+function formatBurnBadgeHtml(meta) {
+	if (!meta || !meta.burnTtl) return '';
+	const remainSec = meta.burnExpiresAt
+		? Math.max(1, Math.ceil((meta.burnExpiresAt - Date.now()) / 1000))
+		: meta.burnTtl;
+	return `<span class="burn-badge">🔥 ${remainSec}s</span>`;
+}
+
+let burnTickTimer = null;
+
+function tickBurnTimers() {
+	const now = Date.now();
+	let activeCount = 0;
+	const expiredFileIds = new Set();
+	const expiredImageSrcs = new Set();
+	const chatArea = $id('chat-area');
+
+	for (let rIdx = 0; rIdx < roomsData.length; rIdx++) {
+		const rd = roomsData[rIdx];
+		if (!rd || !Array.isArray(rd.messages)) continue;
+		const isActiveRoom = (rIdx === activeRoomIndex);
+		let writeIdx = 0;
+
+		for (let i = 0; i < rd.messages.length; i++) {
+			const m = rd.messages[i];
+			if (m && m.burnTtl > 0 && m.burnExpiresAt) {
+				const remainMs = m.burnExpiresAt - now;
+				if (remainMs <= 0) {
+					collectMessageMedia(m, expiredFileIds, expiredImageSrcs);
+					if (isActiveRoom && chatArea && m.localId) {
+						const el = chatArea.querySelector(`[data-local-id="${CSS.escape(String(m.localId))}"]`);
+						if (el) el.remove();
+					}
+					continue;
+				}
+				activeCount++;
+				if (isActiveRoom && chatArea && m.localId) {
+					const remainSec = Math.max(1, Math.ceil(remainMs / 1000));
+					const el = chatArea.querySelector(`[data-local-id="${CSS.escape(String(m.localId))}"]`);
+					const badge = el ? el.querySelector('.burn-badge') : null;
+					const nextLabel = `🔥 ${remainSec}s`;
+					if (badge && badge.textContent !== nextLabel) {
+						badge.textContent = nextLabel;
+					}
+				}
+			}
+			rd.messages[writeIdx++] = m;
+		}
+		if (writeIdx !== rd.messages.length) {
+			rd.messages.length = writeIdx;
+		}
+	}
+
+	if (expiredFileIds.size > 0) {
+		purgeFileTransfers({ fileIds: expiredFileIds });
+	}
+	if (expiredImageSrcs.size > 0) {
+		closeImageModalIfMatching(expiredImageSrcs);
+	}
+	if (activeCount === 0 && burnTickTimer) {
+		clearInterval(burnTickTimer);
+		burnTickTimer = null;
+	}
+}
+
+export function ensureBurnTimer() {
+	if (!burnTickTimer) {
+		burnTickTimer = setInterval(tickBurnTimers, 250);
+	}
+}
+
+// 接收端切回前台或切回该房间可见时，启动所有尚未开始倒计时的阅后即焚消息
+export function activateVisibleBurnTimers() {
+	if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+	if (activeRoomIndex < 0 || !roomsData[activeRoomIndex]) return;
+	const rd = roomsData[activeRoomIndex];
+	const now = Date.now();
+	let started = false;
+	for (const m of rd.messages) {
+		if (m && m.burnTtl > 0 && !m.burnExpiresAt && !m.burnWaitingComplete) {
+			m.burnExpiresAt = now + m.burnTtl * 1000;
+			started = true;
+		}
+	}
+	if (started) {
+		ensureBurnTimer();
+		tickBurnTimers();
+	}
+}
+
+// 文件分片传输完成后解除等待标记，发送方立即计时，接收方在可见时开始计时
+export function markBurnFileReady(fileId) {
+	if (!fileId) return;
+	const now = Date.now();
+	const pageVisible = (typeof document === 'undefined' || document.visibilityState === 'visible');
+	let started = false;
+	for (let rIdx = 0; rIdx < roomsData.length; rIdx++) {
+		const rd = roomsData[rIdx];
+		if (!rd || !Array.isArray(rd.messages)) continue;
+		for (const m of rd.messages) {
+			if (m && m.burnTtl > 0 && m.burnWaitingComplete && m.text && typeof m.text === 'object' && m.text.fileId === fileId) {
+				m.burnWaitingComplete = false;
+				if (m.type === 'me' || (rIdx === activeRoomIndex && pageVisible)) {
+					m.burnExpiresAt = now + m.burnTtl * 1000;
+					started = true;
+				}
+			}
+		}
+	}
+	if (started) {
+		ensureBurnTimer();
+		tickBurnTimers();
+	}
+}
+
+if (typeof document !== 'undefined') {
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'visible') activateVisibleBurnTimers();
+	});
+	window.addEventListener('focus', () => {
+		if (document.visibilityState === 'visible') activateVisibleBurnTimers();
+	});
+}
+
 // Render the chat area
 // 渲染聊天区域
 export function renderChatArea() {
@@ -55,25 +223,38 @@ export function renderChatArea() {
 	}
 	chatArea.innerHTML = '';
 	roomsData[activeRoomIndex].messages.forEach(m => {
-		if (m.type === 'me') addMsg(m.text, true, m.msgType || 'text', m.timestamp);
+		if (m.type === 'me') addMsg(m.text, true, m.msgType || 'text', m.timestamp, m);
 		else if (m.type === 'system') addSystemMsg(m.text, true, m.timestamp);
-		else addOtherMsg(m.text, m.userName, m.avatar, true, m.msgType || 'text', m.timestamp)
-	})
+		else addOtherMsg(m.text, m.userName, m.avatar, true, m.msgType || 'text', m.timestamp, m)
+	});
+	activateVisibleBurnTimers();
 }
 
 // Add a message to the chat area
 // 添加消息到聊天区域
-export function addMsg(text, isHistory = false, msgType = 'text', timestamp = null) {
+export function addMsg(text, isHistory = false, msgType = 'text', timestamp = null, meta = null) {
 	let ts = isHistory ? timestamp : (timestamp || Date.now());
 	if (!ts) return;
+	let record = meta;
 	if (!isHistory && activeRoomIndex >= 0) {
-		roomsData[activeRoomIndex].messages.push({
+		const burnTtl = (meta && Number.isInteger(meta.burnTtl) && meta.burnTtl >= 1 && meta.burnTtl <= 10) ? meta.burnTtl : 0;
+		const burnWaitingComplete = !!(burnTtl > 0 && meta && meta.burnWaitingComplete);
+		record = {
+			localId: (meta && meta.localId) || nextMsgLocalId(),
 			type: 'me',
 			text,
 			msgType,
-			timestamp: ts
-		})
-	}	const chatArea = $id('chat-area');
+			timestamp: ts,
+			burnTtl,
+			burnWaitingComplete,
+			burnExpiresAt: (burnTtl > 0 && !burnWaitingComplete) ? (Date.now() + burnTtl * 1000) : null
+		};
+		roomsData[activeRoomIndex].messages.push(record);
+		if (record.burnExpiresAt) {
+			ensureBurnTimer();
+		}
+	}
+	const chatArea = $id('chat-area');
 	if (!chatArea) return;
 	let className = 'bubble me' + (msgType.includes('_private') ? ' private-message' : '');
 	const date = new Date(ts);
@@ -125,9 +306,10 @@ export function addMsg(text, isHistory = false, msgType = 'text', timestamp = nu
 	} else {
 		contentHtml = textToHTML(text)
 	}
-	const div = createElement('div', {
-		class: className
-	}, `<span class="bubble-content">${contentHtml}</span><span class="bubble-meta">${time}</span>`);
+	const attrs = { class: className, 'data-sender-id': 'me' };
+	if (record && record.localId) attrs['data-local-id'] = String(record.localId);
+	const burnBadge = formatBurnBadgeHtml(record);
+	const div = createElement('div', attrs, `<span class="bubble-content">${contentHtml}</span><span class="bubble-meta">${time}</span>${burnBadge}`);
 	chatArea.appendChild(div);
 	chatArea.scrollTop = chatArea.scrollHeight;
 	requestAnimationFrame(() => { chatArea.scrollTop = chatArea.scrollHeight; })
@@ -135,7 +317,7 @@ export function addMsg(text, isHistory = false, msgType = 'text', timestamp = nu
 
 // Add a message from another user to the chat area
 // 添加来自其他用户的消息到聊天区域
-export function addOtherMsg(msg, userName = '', avatar = '', isHistory = false, msgType = 'text', timestamp = null) {
+export function addOtherMsg(msg, userName = '', avatar = '', isHistory = false, msgType = 'text', timestamp = null, meta = null) {
 	if (!userName && activeRoomIndex >= 0) {
 		const rd = roomsData[activeRoomIndex];
 		// 优先使用文件消息自带的 userName 字段
@@ -150,9 +332,10 @@ export function addOtherMsg(msg, userName = '', avatar = '', isHistory = false, 
 	if (!ts) return;
 	const chatArea = $id('chat-area');
 	if (!chatArea) return;
-	const bubbleWrap = createElement('div', {
-		class: 'bubble-other-wrap'
-	});	let contentHtml = '';	if (msgType === 'image' || msgType === 'image_private') {
+	const wrapAttrs = { class: 'bubble-other-wrap' };
+	if (meta && meta.localId) wrapAttrs['data-local-id'] = String(meta.localId);
+	if (meta && meta.senderId) wrapAttrs['data-sender-id'] = String(meta.senderId);
+	const bubbleWrap = createElement('div', wrapAttrs);	let contentHtml = '';	if (msgType === 'image' || msgType === 'image_private') {
 		// Handle image messages (can contain both text and images)
 		if (typeof msg === 'object' && msg.images && Array.isArray(msg.images)) {
 			// New multi-image format: {text: "", images: ["data:image...", "data:image..."]}
@@ -207,7 +390,8 @@ export function addOtherMsg(msg, userName = '', avatar = '', isHistory = false, 
 	if (msgType === 'file' || msgType === 'file_private') {
 		bubbleClasses += ' file-bubble';
 	}
-	bubbleWrap.innerHTML = `<span class="avatar"></span><div class="bubble-other-main"><div class="${bubbleClasses}"><div class="bubble-other-name">${safeUserName}</div><span class="bubble-content">${contentHtml}</span><span class="bubble-meta">${time}</span></div></div>`;
+	const burnBadge = formatBurnBadgeHtml(meta);
+	bubbleWrap.innerHTML = `<span class="avatar"></span><div class="bubble-other-main"><div class="${bubbleClasses}"><div class="bubble-other-name">${safeUserName}</div><span class="bubble-content">${contentHtml}</span><span class="bubble-meta">${time}</span>${burnBadge}</div></div>`;
 	const svg = createAvatarSVG(userName);
 	const avatarEl = $('.avatar', bubbleWrap);
 	if (avatarEl) {
@@ -297,9 +481,16 @@ export function showImageModal(src) {
 	const closeModal = () => {
 		if (closed) return;
 		closed = true;
+		if (activeImageModal && activeImageModal.close === closeModal) {
+			activeImageModal = null;
+		}
 		cleanup();
 		modal.remove();
 	};
+	if (activeImageModal) {
+		activeImageModal.close();
+	}
+	activeImageModal = { src: cleanSrc, close: closeModal };
 	on($('.img-modal-close', modal), 'click', closeModal);
 	on(modal, 'click', (e) => {
 		if (e.target === modal) closeModal()

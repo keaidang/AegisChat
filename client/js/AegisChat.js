@@ -749,7 +749,8 @@ class AegisChat {
 				for (const clientId in this.channel) {
 					if (this.channel[clientId].shared && this.channel[clientId].username) {
 						// 房间级"仅后量子"或该对端存在持久化 PQ 下限:未协商 PQC 的对端只收到占位标记,真实内容不发经典副本
-						const locked = (this.quantum.pqOnly || !!this.channel[clientId].floorRequiresPq) && !this.peerIsPq(clientId);
+						// 撤回控制指令(recall_all)不含新正文,放行给所有已建连对端以确保此前消息可被同步清除
+						const locked = (type !== 'recall_all') && (this.quantum.pqOnly || !!this.channel[clientId].floorRequiresPq) && !this.peerIsPq(clientId);
 						payloads[clientId] = this.encryptClientMessage(
 							locked ? { a: 'm', t: 'pq_locked', d: {} } : { a: 'm', t: type, d: data },
 							this.channel[clientId].shared,
@@ -793,6 +794,11 @@ class AegisChat {
 		if (!this.isOpen() || relay.length === 0) return false;
 		this.connection.send(relay);
 		return true;
+	}
+
+	// 一键撤回自己在本房间发送的所有消息(广播给房间内所有已建连对端)
+	sendRecallAll() {
+		return this.sendChannelMessage('recall_all', {});
 	}
 	// 加密发送给服务器的消息
 	// 安全:v2h 改用 AES-256-GCM(带认证标签)。原来是 AES-256-CBC + 零填充且无 MAC,

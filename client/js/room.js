@@ -7,14 +7,24 @@ import {
 import {
 	renderChatArea,
 	addSystemMsg,
-	updateChatInputStyle
+	updateChatInputStyle,
+	nextMsgLocalId,
+	collectMessageMedia,
+	closeImageModalIfMatching,
+	removeSenderMessagesFromDOM,
+	ensureBurnTimer,
+	activateVisibleBurnTimers
 } from './chat.js';
 import {
 	renderMainHeader,
 	renderUserList,
 	reportQuantumChange,
-	refreshQuantumUI
+	refreshQuantumUI,
+	updateBurnButtonUI
 } from './ui.js';
+import {
+	purgeFileTransfers
+} from './util.file.js';
 import {
 	escapeHTML,
 	sanitizeSVG
@@ -26,11 +36,19 @@ import {
 import { t } from './util.i18n.js';
 let roomsData = [];
 let activeRoomIndex = -1;
+let roomIdSeq = 0;
+
+function parseBurnTtl(val) {
+	const n = Number(val);
+	if (!Number.isInteger(n) || n < 1 || n > 10) return 0;
+	return n;
+}
 
 // Get a new room data object
 // 获取一个新的房间数据对象
 export function getNewRoomData() {
 	return {
+		roomId: 'room_' + (++roomIdSeq),
 		roomName: '',
 		userList: [],
 		userMap: {},
@@ -44,8 +62,85 @@ export function getNewRoomData() {
 		privateChatTargetId: null,
 		privateChatTargetName: null,
 		quantumStatus: null,
-		quantumRequested: false
+		quantumRequested: false,
+		burnTtl: 0
 	}
+}
+
+export function getRoomBurnTtl() {
+	const rd = roomsData[activeRoomIndex];
+	return rd && rd.burnTtl ? rd.burnTtl : 0;
+}
+
+export function setRoomBurnTtl(sec) {
+	const rd = roomsData[activeRoomIndex];
+	if (!rd) return 0;
+	const next = parseBurnTtl(sec);
+	rd.burnTtl = next;
+	updateBurnButtonUI();
+	if (next > 0) {
+		addSystemMsg(t('burn.set_on', '🔥 已开启阅后即焚：{sec} 秒（对方查看后开始倒计时）').replace('{sec}', String(next)));
+	} else {
+		addSystemMsg(t('burn.set_off', '已关闭阅后即焚'));
+	}
+	return next;
+}
+
+// 清除指定对端在本房间发送的全部消息、DOM、图片预览与文件分片缓存
+function purgePeerMessages(idx, clientId, { reason = 'recall', peerName = '' } = {}) {
+	const rd = roomsData[idx];
+	if (!rd || !clientId) return 0;
+	const fileIds = new Set();
+	const imageSrcs = new Set();
+	let removed = 0;
+	rd.messages = rd.messages.filter(m => {
+		if (m && m.type === 'other' && m.senderId === clientId) {
+			collectMessageMedia(m, fileIds, imageSrcs);
+			removed++;
+			return false;
+		}
+		return true;
+	});
+	purgeFileTransfers({ fileIds, senderId: clientId, roomId: rd.roomId });
+	if (imageSrcs.size > 0) closeImageModalIfMatching(imageSrcs);
+	if (activeRoomIndex === idx) removeSenderMessagesFromDOM(clientId);
+	if (reason === 'recall') {
+		const u = rd.userMap && rd.userMap[clientId];
+		const name = peerName || (u && (u.userName || u.username || u.name)) || t('ui.anonymous', 'Anonymous');
+		const tip = t('system.peer_recalled', '{name} 已撤回其发送的所有消息').replace('{name}', name);
+		rd.messages.push({ type: 'system', text: tip, timestamp: Date.now() });
+		if (activeRoomIndex === idx) addSystemMsg(tip, true);
+	}
+	return removed;
+}
+
+// 一键撤回自己在本房间发送的所有消息(通知在线对端并同步清空本地记录与文件缓存)
+export function recallMyMessages(idx = activeRoomIndex) {
+	const rd = roomsData[idx];
+	if (!rd) return 0;
+	const fileIds = new Set();
+	const imageSrcs = new Set();
+	let removed = 0;
+	rd.messages = rd.messages.filter(m => {
+		if (m && m.type === 'me') {
+			collectMessageMedia(m, fileIds, imageSrcs);
+			removed++;
+			return false;
+		}
+		return true;
+	});
+	purgeFileTransfers({ fileIds, isLocalSender: true, roomId: rd.roomId });
+	if (imageSrcs.size > 0) closeImageModalIfMatching(imageSrcs);
+	if (rd.chat && typeof rd.chat.sendRecallAll === 'function') {
+		rd.chat.sendRecallAll();
+	}
+	if (activeRoomIndex === idx) removeSenderMessagesFromDOM('me');
+	const tip = removed > 0
+		? t('system.recalled_mine', '已撤回你发送的所有消息（共 {count} 条）').replace('{count}', String(removed))
+		: t('system.recalled_none', '当前没有可撤回的消息');
+	rd.messages.push({ type: 'system', text: tip, timestamp: Date.now() });
+	if (activeRoomIndex === idx) addSystemMsg(tip, true);
+	return removed;
 }
 
 // Switch to another room by index
@@ -62,7 +157,9 @@ export function switchRoom(index) {
 	renderMainHeader();
 	renderUserList(false);
 	renderChatArea();
-	updateChatInputStyle()
+	updateChatInputStyle();
+	updateBurnButtonUI();
+	activateVisibleBurnTimers()
 }
 
 // Set the sidebar avatar
@@ -242,10 +339,15 @@ export function handleClientLeft(idx, clientId) {
 	}
 	const user = rd.userMap[clientId];
 	const name = user ? (user.userName || user.username || user.name || 'Anonymous') : 'Anonymous';
-	const msg = `${name} ${t('system.left', 'left the conversation')}`;
+	const purgedCount = purgePeerMessages(idx, clientId, { reason: 'leave' });
+	const leftSuffix = purgedCount > 0
+		? t('system.left_purged', '离开了对话（其发送的消息已自动销毁）')
+		: t('system.left', 'left the conversation');
+	const msg = `${name} ${leftSuffix}`;
 	rd.messages.push({
 		type: 'system',
-		text: msg
+		text: msg,
+		timestamp: Date.now()
 	});
 	if (activeRoomIndex === idx) addSystemMsg(msg, true);
 	rd.userList = rd.userList.filter(u => u.clientId !== clientId);
@@ -268,17 +370,24 @@ export function handleClientMessage(idx, msg) {
 	}
 
 	let msgType = msg.type || 'text';
+	let realUserName = msg.userName || msg.username;
+	if (!realUserName && msg.clientId && newRd.userMap[msg.clientId]) {
+		realUserName = newRd.userMap[msg.clientId].userName || newRd.userMap[msg.clientId].username || newRd.userMap[msg.clientId].name;
+	}
+
+	// 对端一键撤回其发送的所有消息(严格按底层已认证的 msg.clientId 过滤,防止伪造)
+	if (msgType === 'recall_all') {
+		purgePeerMessages(idx, msg.clientId, { reason: 'recall', peerName: realUserName });
+		return;
+	}
 
 	// 房间级"仅后量子":未升级者收到占位标记,渲染为"锁"提示气泡(不显示真实内容)
 	if (msgType === 'pq_locked') {
-		let realUserName = msg.userName;
-		if (!realUserName && msg.clientId && newRd.userMap[msg.clientId]) {
-			realUserName = newRd.userMap[msg.clientId].userName || newRd.userMap[msg.clientId].username || newRd.userMap[msg.clientId].name;
-		}
 		const lockText = t('quantum.locked_placeholder', '🔒 这是一条后量子加密(PQC)消息,升级到后量子协议后可查看。');
-		newRd.messages.push({ type: 'other', text: lockText, userName: realUserName, avatar: realUserName, msgType: 'text', timestamp: Date.now() });
+		const lockRec = { localId: nextMsgLocalId(), senderId: msg.clientId, type: 'other', text: lockText, userName: realUserName, avatar: realUserName, msgType: 'text', timestamp: Date.now() };
+		newRd.messages.push(lockRec);
 		if (activeRoomIndex === idx && window.addOtherMsg) {
-			window.addOtherMsg(lockText, realUserName, realUserName, false, 'text');
+			window.addOtherMsg(lockText, realUserName, realUserName, false, 'text', null, lockRec);
 		} else {
 			newRd.unreadCount = (newRd.unreadCount || 0) + 1;
 			renderRooms(activeRoomIndex);
@@ -288,80 +397,89 @@ export function handleClientMessage(idx, msg) {
 
 	// Handle file messages
 	if (msgType.startsWith('file_')) {
-		// Part 1: Update message history and send notifications (for 'file_start' type)
+		let fileMsgRecord = null;
 		if (msgType === 'file_start' || msgType === 'file_start_private') {
-			let realUserName = msg.userName;
-			if (!realUserName && msg.clientId && newRd.userMap[msg.clientId]) {
-				realUserName = newRd.userMap[msg.clientId].userName || newRd.userMap[msg.clientId].username || newRd.userMap[msg.clientId].name;
-			}
 			const historyMsgType = msgType === 'file_start_private' ? 'file_private' : 'file';
-			
+			const burnTtl = parseBurnTtl(msg.data && msg.data.burnTtl);
 			const fileId = msg.data && msg.data.fileId;
-			if (fileId) { // Only proceed if we have a fileId
-				const messageAlreadyInHistory = newRd.messages.some(
-					m => m.msgType === historyMsgType && m.text && m.text.fileId === fileId && m.userName === realUserName
+			if (fileId) {
+				const exists = newRd.messages.some(
+					m => m.msgType === historyMsgType && m.text && m.text.fileId === fileId && m.senderId === msg.clientId
 				);
-
-				if (!messageAlreadyInHistory) {
-					newRd.messages.push({
+				if (!exists) {
+					fileMsgRecord = {
+						localId: nextMsgLocalId(),
+						senderId: msg.clientId,
 						type: 'other',
-						text: msg.data, // This is the file metadata object
+						text: msg.data,
 						userName: realUserName,
 						avatar: realUserName,
 						msgType: historyMsgType,
-						timestamp: (msg.data && msg.data.timestamp) || Date.now() 
-					});
+						timestamp: (msg.data && msg.data.timestamp) || Date.now(),
+						burnTtl,
+						burnWaitingComplete: burnTtl > 0,
+						burnExpiresAt: null
+					};
+					newRd.messages.push(fileMsgRecord);
 				}
 			}
-
 			const notificationMsgType = msgType.includes('_private') ? 'private file' : 'file';
 			if (window.notifyMessage && msg.data && msg.data.fileName) {
-				window.notifyMessage(newRd.roomName, notificationMsgType, `${msg.data.fileName}`, realUserName);
+				const notifyText = burnTtl > 0 ? t('burn.notification_hidden', '[阅后即焚消息]') : `${msg.data.fileName}`;
+				window.notifyMessage(newRd.roomName, notificationMsgType, notifyText, realUserName);
 			}
 		}
 
-		// Part 2: 始终接收并缓存文件分片，仅在当前激活房间时渲染气泡(防止后台房间丢分片且不污染当前房间 DOM)
+		// 始终接收并缓存文件分片，仅在当前激活房间时渲染气泡
 		const isActive = (activeRoomIndex === idx);
 		if (window.handleFileMessage) {
-			window.handleFileMessage(msg.data, msgType.includes('_private'), isActive);
+			window.handleFileMessage(msg.data, msgType.includes('_private'), isActive, {
+				senderId: msg.clientId,
+				roomId: newRd.roomId,
+				msgMeta: fileMsgRecord
+			});
 		}
 		if (!isActive && (msgType === 'file_start' || msgType === 'file_start_private')) {
 			newRd.unreadCount = (newRd.unreadCount || 0) + 1;
 			renderRooms(activeRoomIndex);
 		}
-		return; // File messages are fully handled.
+		return;
 	}
 
-	// Handle image messages (both new and legacy formats)
+	let msgPayload = msg.data;
+	let burnTtl = 0;
+
 	if (msgType === 'image' || msgType === 'image_private') {
-		// Already has correct type
-	} else if (!msgType.includes('_private')) {
-		// Handle legacy image detection
-		if (msg.data && typeof msg.data === 'string' && msg.data.startsWith('data:image/')) {
-			msgType = 'image';
-		} else if (msg.data && typeof msg.data === 'object' && msg.data.image) {
-			msgType = 'image';
-		}
-	}
-	let realUserName = msg.userName;
-	if (!realUserName && msg.clientId && newRd.userMap[msg.clientId]) {
-		realUserName = newRd.userMap[msg.clientId].userName || newRd.userMap[msg.clientId].username || newRd.userMap[msg.clientId].name;
+		if (msg.data && typeof msg.data === 'object') burnTtl = parseBurnTtl(msg.data.burnTtl);
+	} else if (!msgType.includes('_private') && ((msg.data && typeof msg.data === 'string' && msg.data.startsWith('data:image/')) || (msg.data && typeof msg.data === 'object' && msg.data.image))) {
+		msgType = 'image';
+		if (msg.data && typeof msg.data === 'object') burnTtl = parseBurnTtl(msg.data.burnTtl);
+	} else if (msg.data && typeof msg.data === 'object' && typeof msg.data.text === 'string' && !msg.data.images && !msg.data.image) {
+		burnTtl = parseBurnTtl(msg.data.burnTtl);
+		msgPayload = msg.data.text;
 	}
 
-	// Add message to messages array for chat history
-	roomsData[idx].messages.push({
+	// 接收端仅在页面处于前台且当前房间激活可见时开始计时
+	const isVisibleNow = (activeRoomIndex === idx) && (typeof document === 'undefined' || document.visibilityState === 'visible');
+	const msgRecord = {
+		localId: nextMsgLocalId(),
+		senderId: msg.clientId,
 		type: 'other',
-		text: msg.data,
+		text: msgPayload,
 		userName: realUserName,
 		avatar: realUserName,
 		msgType: msgType,
-		timestamp: Date.now()
-	});
+		timestamp: Date.now(),
+		burnTtl,
+		burnWaitingComplete: false,
+		burnExpiresAt: (burnTtl > 0 && isVisibleNow) ? (Date.now() + burnTtl * 1000) : null
+	};
+	roomsData[idx].messages.push(msgRecord);
+	if (msgRecord.burnExpiresAt) ensureBurnTimer();
 
-	// Only add message to chat display if it's for the active room
 	if (activeRoomIndex === idx) {
 		if (window.addOtherMsg) {
-			window.addOtherMsg(msg.data, realUserName, realUserName, false, msgType);
+			window.addOtherMsg(msgPayload, realUserName, realUserName, false, msgType, null, msgRecord);
 		}
 	} else {
 		roomsData[idx].unreadCount = (roomsData[idx].unreadCount || 0) + 1;
@@ -370,7 +488,8 @@ export function handleClientMessage(idx, msg) {
 
 	const notificationMsgType = msgType.includes('_private') ? `private ${msgType.split('_')[0]}` : msgType;
 	if (window.notifyMessage) {
-		window.notifyMessage(newRd.roomName, notificationMsgType, msg.data, realUserName);
+		const notifyBody = burnTtl > 0 ? t('burn.notification_hidden', '[阅后即焚消息]') : msgPayload;
+		window.notifyMessage(newRd.roomName, notificationMsgType, notifyBody, realUserName);
 	}
 }
 
@@ -454,13 +573,23 @@ export function togglePrivateChat(targetId, targetName) {
 // 退出当前房间
 export function exitRoom() {
 	if (activeRoomIndex >= 0 && roomsData[activeRoomIndex]) {
-		const chatInst = roomsData[activeRoomIndex].chat;
+		const rd = roomsData[activeRoomIndex];
+		const chatInst = rd.chat;
+		// 离房前先尽力发送撤回通知，同时服务端 l- 广播也会触发对端销毁本端发出的全部消息与文件缓存
+		try {
+			if (chatInst && typeof chatInst.sendRecallAll === 'function') chatInst.sendRecallAll();
+		} catch (e) { /* ignore */ }
+		const fileIds = new Set();
+		const imageSrcs = new Set();
+		for (const m of (rd.messages || [])) collectMessageMedia(m, fileIds, imageSrcs);
+		purgeFileTransfers({ fileIds, roomId: rd.roomId });
+		if (imageSrcs.size > 0) closeImageModalIfMatching(imageSrcs);
 		if (chatInst && typeof chatInst.destruct === 'function') {
 			chatInst.destruct()
 		} else if (chatInst && typeof chatInst.disconnect === 'function') {
 			chatInst.disconnect()
 		}
-		roomsData[activeRoomIndex].chat = null;
+		rd.chat = null;
 		roomsData.splice(activeRoomIndex, 1);
 		if (roomsData.length > 0) {
 			switchRoom(0);

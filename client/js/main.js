@@ -62,7 +62,8 @@ import {
 	addSystemMsg,         // 添加系统消息 / Add a system message
 	setupImagePreview,    // 设置图片预览功能 / Setup image preview
 	setupInputPlaceholder, // 设置输入框的占位提示 / Setup placeholder for input box
-	autoGrowInput         // 自动调整输入框高度 / Auto adjust input height
+	autoGrowInput,        // 自动调整输入框高度 / Auto adjust input height
+	markBurnFileReady     // 阅后即焚文件传输完成后启动倒计时
 } from './chat.js';
 
 // 从 ui.js 中导入 UI 界面相关的功能
@@ -80,7 +81,9 @@ import {	renderUserList,       // 渲染用户列表 / Render user list
 	initFlipCard,         // 初始化翻转卡片功能 / Initialize flip card functionality
 	quickStartPublic,     // 快速开始(公开) / Quick start (public)
 	quickStartEncrypted,  // 快速开始(加密) / Quick start (encrypted)
-	openAppointmentModal  // 预约房间 / Appointment
+	openAppointmentModal, // 预约房间 / Appointment
+	setupSendBurnControl, // 长按发送按钮设置 1-10s 阅后即焚
+	updateBurnButtonUI    // 刷新发送按钮阅后即焚徽标
 } from './ui.js';
 
 // 设置全局配置参数
@@ -107,6 +110,7 @@ window.notifyMessage = notifyMessage;
 window.setupEmojiPicker = setupEmojiPicker;
 window.handleFileMessage = handleFileMessage;
 window.downloadFile = downloadFile;
+window.onFileTransferComplete = markBurnFileReady;
 
 // 当 DOM 内容加载完成后执行初始化逻辑
 // Run initialization logic when the DOM content is fully loaded
@@ -202,6 +206,8 @@ window.addEventListener('DOMContentLoaded', () => {
 		const rd = roomsData[activeRoomIndex]; // 当前房间数据 / Current room data
 		
 		if (rd && rd.chat) {
+			const burnTtl = (Number.isInteger(rd.burnTtl) && rd.burnTtl >= 1 && rd.burnTtl <= 10) ? rd.burnTtl : 0;
+			const burnMeta = burnTtl > 0 ? { burnTtl } : null;
 			if (images.length > 0) {
 				// 发送包含图片的消息 (支持多图和文字合并)
 				// Send message with images (supports multiple images and text combined)
@@ -209,6 +215,7 @@ window.addEventListener('DOMContentLoaded', () => {
 					text: text || '', // 包含文字内容，如果有的话
 					images: images    // 包含所有图片数据
 				};
+				if (burnTtl > 0) messageContent.burnTtl = burnTtl;
 
 				if (rd.privateChatTargetId) {
 					// 私聊图片消息加密并发送
@@ -221,7 +228,7 @@ window.addEventListener('DOMContentLoaded', () => {
 							d: messageContent
 						};
 						rd.chat.sendPrivateTo(rd.privateChatTargetId, clientMessagePayload);
-						addMsg(messageContent, false, 'image_private');
+						addMsg(messageContent, false, 'image_private', null, burnMeta);
 					} else {
 						addSystemMsg(`${t('system.private_message_failed', 'Cannot send private message to')} ${rd.privateChatTargetName}. ${t('system.user_not_connected', 'User might not be fully connected.')}`)
 					}
@@ -229,13 +236,13 @@ window.addEventListener('DOMContentLoaded', () => {
 					// 公共频道图片消息发送
 					// Send image message to public channel
 					rd.chat.sendChannelMessage('image', messageContent);
-					addMsg(messageContent, false, 'image');
+					addMsg(messageContent, false, 'image', null, burnMeta);
 				}
 				
 				imagePasteHandler.clearImages(); // 清除所有图片预览
 			} else if (text) {
-				// 发送纯文本消息
-				// Send text-only message
+				// 发送纯文本消息(未开阅后即焚保持纯字符串向后兼容,开启时封装 { text, burnTtl })
+				const wireText = burnTtl > 0 ? { text, burnTtl } : text;
 				if (rd.privateChatTargetId) {
 					// 私聊消息加密并发送
 					// Encrypt and send private message
@@ -244,18 +251,19 @@ window.addEventListener('DOMContentLoaded', () => {
 						const clientMessagePayload = {
 							a: 'm',
 							t: 'text_private',
-							d: text
+							d: wireText
 						};
 						rd.chat.sendPrivateTo(rd.privateChatTargetId, clientMessagePayload);
-						addMsg(text, false, 'text_private');
+						addMsg(text, false, 'text_private', null, burnMeta);
 					} else {
 						addSystemMsg(`${t('system.private_message_failed', 'Cannot send private message to')} ${rd.privateChatTargetName}. ${t('system.user_not_connected', 'User might not be fully connected.')}`)
 					}
 				} else {
 					// 公共频道消息发送
 					// Send public message
-					rd.chat.sendChannelMessage('text', text);
-					addMsg(text);				}
+					rd.chat.sendChannelMessage('text', wireText);
+					addMsg(text, false, 'text', null, burnMeta);
+				}
 			}
 			
 			// 清空输入框并触发 input 事件
@@ -268,11 +276,10 @@ window.addEventListener('DOMContentLoaded', () => {
 		}
 	}
 	
-	// 为发送按钮添加点击事件
-	// Add click event for send button
+	// 为发送按钮绑定短按发送 + 长按(1-10s)阅后即焚选择器
 	const sendButton = document.querySelector('.send-message-btn');
 	if (sendButton) {
-		sendButton.addEventListener('click', sendMessage);
+		setupSendBurnControl(sendButton, sendMessage);
 	}
 	
 	// 设置发送文件功能
@@ -310,8 +317,10 @@ window.addEventListener('DOMContentLoaded', () => {
 						
 						// 添加到自己的聊天记录
 						if (msgWithUser.type === 'file_start') {
-							addMsg(msgWithUser, false, 'file_private');
-						}					} else {
+							const fBurn = (Number.isInteger(msgWithUser.burnTtl) && msgWithUser.burnTtl >= 1 && msgWithUser.burnTtl <= 10) ? msgWithUser.burnTtl : 0;
+							addMsg(msgWithUser, false, 'file_private', null, fBurn > 0 ? { burnTtl: fBurn, burnWaitingComplete: true } : null);
+						}
+					} else {
 						addSystemMsg(`${t('system.private_file_failed', 'Cannot send private file to')} ${rd.privateChatTargetName}. ${t('system.user_not_connected', 'User might not be fully connected.')}`)
 					}
 				} else {
@@ -321,7 +330,8 @@ window.addEventListener('DOMContentLoaded', () => {
 					
 					// 添加到自己的聊天记录
 					if (msgWithUser.type === 'file_start') {
-						addMsg(msgWithUser, false, 'file');
+						const fBurn = (Number.isInteger(msgWithUser.burnTtl) && msgWithUser.burnTtl >= 1 && msgWithUser.burnTtl <= 10) ? msgWithUser.burnTtl : 0;
+						addMsg(msgWithUser, false, 'file', null, fBurn > 0 ? { burnTtl: fBurn, burnWaitingComplete: true } : null);
 					}
 				}
 			}
@@ -339,6 +349,7 @@ window.addEventListener('DOMContentLoaded', () => {
 	renderMainHeader();
 	renderUserList();
 	setupTabs();
+	updateBurnButtonUI();
 
 	const roomList = $id('room-list');
 	const sidebar = $id('sidebar');

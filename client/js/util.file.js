@@ -47,6 +47,23 @@ function pruneStaleTransfers() {
 // 文件传输状态管理
 window.fileTransfers = new Map();
 
+// 清理匹配条件的文件传输缓存与分片内存(用于撤回、阅后即焚到期、成员离房或退出房间)
+export function purgeFileTransfers({ fileIds = null, senderId = null, roomId = null, isLocalSender = false } = {}) {
+	for (const [id, tr] of window.fileTransfers.entries()) {
+		if (!tr) { window.fileTransfers.delete(id); continue; }
+		const byId = !!(fileIds && fileIds.has(id));
+		const bySender = !!(senderId && tr.senderId === senderId && (!roomId || tr.roomId === roomId));
+		const byLocal = !!(isLocalSender && tr.isLocalSender && (!roomId || tr.roomId === roomId));
+		const byRoom = !!(!fileIds && !senderId && !isLocalSender && roomId && tr.roomId === roomId);
+		if (byId || bySender || byLocal || byRoom) {
+			tr.volumeData = [];
+			tr.receivedVolumes = new Set();
+			tr.status = 'purged';
+			window.fileTransfers.delete(id);
+		}
+	}
+}
+
 // Base64 encoding for binary data (more efficient than hex)
 // Base64编码用于二进制数据（比十六进制更高效）
 function arrayBufferToBase64(buffer) {
@@ -379,10 +396,12 @@ export function setupFileSend({
 				// 导致文件发送者恒显示 Anonymous。
 				const snapshot = (typeof getSenderSnapshot === 'function') ? getSenderSnapshot() : null;
 				const userName = (snapshot && snapshot.myUserName) || '';
+				const roomId = (snapshot && snapshot.roomId) || null;
+				const burnTtl = (snapshot && Number.isInteger(snapshot.burnTtl) && snapshot.burnTtl >= 1 && snapshot.burnTtl <= 10) ? snapshot.burnTtl : 0;
 				await handleFilesUpload(files, (msg) => {
 					// 返回 false 表示房间已失效 → sendVolumes 立即中止
 					return onSend({ ...msg, userName }, snapshot);
-				});
+				}, { roomId, burnTtl });
 			});
 		});
 	}
@@ -390,8 +409,10 @@ export function setupFileSend({
 
 // Handle files upload
 // 处理文件上传
-async function handleFilesUpload(files, onSend) {
+async function handleFilesUpload(files, onSend, meta = {}) {
 	if (!files || files.length === 0) return;
+	const roomId = meta.roomId || null;
+	const burnTtl = (Number.isInteger(meta.burnTtl) && meta.burnTtl >= 1 && meta.burnTtl <= 10) ? meta.burnTtl : 0;
 	
 	const fileId = generateFileId();
 	
@@ -425,13 +446,16 @@ async function handleFilesUpload(files, onSend) {
 				totalVolumes: volumes.length,
 				sentVolumes: 0,
 				status: 'sending',
-				originalHash
+				originalHash,
+				roomId,
+				isLocalSender: true,
+				burnTtl
 			};
 			
 			window.fileTransfers.set(fileId, fileTransfer);
 			
 			// Send file start message
-			onSend({
+			const startPayload = {
 				type: 'file_start',
 				fileId,
 				fileName: file.name,
@@ -439,7 +463,9 @@ async function handleFilesUpload(files, onSend) {
 				compressedSize,
 				totalVolumes: volumes.length,
 				originalHash
-			});
+			};
+			if (burnTtl > 0) startPayload.burnTtl = burnTtl;
+			onSend(startPayload);
 			
 			// Send volumes
 			await sendVolumes(fileId, volumes, onSend, updateProgress, file.name);
@@ -465,13 +491,16 @@ async function handleFilesUpload(files, onSend) {
 				archiveHash,
 				fileCount,
 				fileManifest,
-				isArchive: true
+				isArchive: true,
+				roomId,
+				isLocalSender: true,
+				burnTtl
 			};
 			
 			window.fileTransfers.set(fileId, fileTransfer);
 			
 			// Send archive start message
-			onSend({
+			const startPayload = {
 				type: 'file_start',
 				fileId,
 				fileName: `${files.length} files`,
@@ -482,7 +511,9 @@ async function handleFilesUpload(files, onSend) {
 				fileCount,
 				fileManifest,
 				isArchive: true
-			});
+			};
+			if (burnTtl > 0) startPayload.burnTtl = burnTtl;
+			onSend(startPayload);
 			
 			// Send volumes
 			await sendVolumes(fileId, volumes, onSend, updateProgress, `${files.length} files`);
@@ -506,6 +537,9 @@ async function sendVolumes(fileId, volumes, onSend, updateProgress, fileName) {
 	const batchSize = 5; // 每批发送5个分卷
 	
 	function sendNextBatch() {
+		if (!window.fileTransfers.has(fileId) || fileTransfer.status === 'purged') {
+			return;
+		}
 		if (currentVolume >= volumes.length) {
 			// 发送完成消息
 			// 安全:Phase1-D 房间失效则不再发完成消息,标记失败
@@ -520,6 +554,9 @@ async function sendVolumes(fileId, volumes, onSend, updateProgress, fileName) {
 			
 			fileTransfer.status = 'completed';
 			updateFileProgress(fileId);
+			if (typeof window.onFileTransferComplete === 'function') {
+				window.onFileTransferComplete(fileId);
+			}
 			updateProgress(`✓ Sent ${fileName} successfully`);
 			return;
 		}
@@ -639,12 +676,12 @@ function updateFileProgress(fileId) {
 
 // Handle incoming file messages
 // 处理接收到的文件消息
-export function handleFileMessage(message, isPrivate = false, isActiveRoom = true) {
+export function handleFileMessage(message, isPrivate = false, isActiveRoom = true, extra = null) {
 	const { type, fileId, userName } = message;
 	
 	switch (type) {
 		case 'file_start':
-			handleFileStart(message, isPrivate, isActiveRoom);
+			handleFileStart(message, isPrivate, isActiveRoom, extra);
 			break;
 		case 'file_volume':
 			handleFileVolume(message);
@@ -657,7 +694,7 @@ export function handleFileMessage(message, isPrivate = false, isActiveRoom = tru
 
 // Handle file start message
 // 处理文件开始消息
-function handleFileStart(message, isPrivate, isActiveRoom = true) {
+function handleFileStart(message, isPrivate, isActiveRoom = true, extra = null) {
 	const { fileId, fileName, originalSize, compressedSize, totalVolumes, originalHash, archiveHash, fileCount, fileManifest, isArchive, userName } = message;
 
 	// 安全:Phase1-A2 全部字段来自对端,必须校验后再分配内存
@@ -670,10 +707,12 @@ function handleFileStart(message, isPrivate, isActiveRoom = true) {
 	pruneStaleTransfers();
 	if (window.fileTransfers.has(fileId)) return;
 	if (window.fileTransfers.size >= MAX_TRANSFERS) return;
-	const senderKey = typeof userName === 'string' ? userName : '';
+	const senderId = (extra && extra.senderId) || null;
+	const roomId = (extra && extra.roomId) || null;
+	const senderKey = senderId || (typeof userName === 'string' ? userName : '');
 	let senderReceiving = 0;
 	for (const tr of window.fileTransfers.values()) {
-		if (tr && tr.status === 'receiving' && (tr.userName || '') === senderKey) senderReceiving++;
+		if (tr && tr.status === 'receiving' && (tr.senderId || tr.userName || '') === senderKey) senderReceiving++;
 	}
 	if (senderReceiving >= MAX_PER_SENDER_RECEIVING) return;
 
@@ -695,7 +734,10 @@ function handleFileStart(message, isPrivate, isActiveRoom = true) {
 		fileCount,
 		fileManifest,
 		isArchive,
-		userName // 记录发送者名字
+		userName, // 记录发送者名字
+		senderId,
+		roomId,
+		isLocalSender: false
 	};
 
 	window.fileTransfers.set(fileId, fileTransfer);
@@ -725,7 +767,7 @@ function handleFileStart(message, isPrivate, isActiveRoom = true) {
 			};
 		}
 		
-		window.addOtherMsg(displayData, userName, userName, false, isPrivate ? 'file_private' : 'file');
+		window.addOtherMsg(displayData, userName, userName, false, isPrivate ? 'file_private' : 'file', null, extra && extra.msgMeta ? extra.msgMeta : null);
 	}
 }
 
@@ -770,6 +812,9 @@ function handleFileComplete(message) {
 	transfer.status = 'completed';
 	transfer.lastActivity = Date.now();
 	updateFileProgress(fileId);
+	if (typeof window.onFileTransferComplete === 'function') {
+		window.onFileTransferComplete(fileId);
+	}
 }
 
 // Download file from volumes
