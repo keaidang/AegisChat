@@ -1039,11 +1039,13 @@ function openBurnPopover() {
 	}, 0);
 }
 
-// 绑定发送按钮：短按发送，长按(>=420ms)或右键弹出 1-10s 阅后即焚选择器
+// 绑定发送按钮：短按发送（不夺走输入框焦点以保持软键盘常驻），长按(>=420ms)或右键弹出 1-10s 阅后即焚选择器
 export function setupSendBurnControl(sendButton, onSend) {
 	if (!sendButton || typeof onSend !== 'function') return;
 	let pressTimer = null;
 	let longPressed = false;
+	let pointerMoved = false;
+	let suppressNextClick = false;
 	let startX = 0;
 	let startY = 0;
 
@@ -1054,9 +1056,15 @@ export function setupSendBurnControl(sendButton, onSend) {
 		}
 	};
 
+	// 阻止 mousedown 触发焦点转移，防止桌面/Android 浏览器点击发送时收起软键盘
+	sendButton.addEventListener('mousedown', (e) => {
+		e.preventDefault();
+	});
+
 	sendButton.addEventListener('pointerdown', (e) => {
 		if (e.button && e.button !== 0) return;
 		longPressed = false;
+		pointerMoved = false;
 		startX = e.clientX;
 		startY = e.clientY;
 		cancelPress();
@@ -1067,10 +1075,23 @@ export function setupSendBurnControl(sendButton, onSend) {
 		}, 420);
 	});
 	sendButton.addEventListener('pointermove', (e) => {
-		if (!pressTimer) return;
-		if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) cancelPress();
+		if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+			pointerMoved = true;
+			cancelPress();
+		}
 	});
-	sendButton.addEventListener('pointerup', cancelPress);
+	sendButton.addEventListener('pointerup', (e) => {
+		cancelPress();
+		// 移动端触摸轻点发送：在 pointerup 直接发送并阻止默认失焦，避免发送后软键盘回落
+		if (e.pointerType === 'touch' && !longPressed && !pointerMoved) {
+			e.preventDefault();
+			suppressNextClick = true;
+			setTimeout(() => { suppressNextClick = false; }, 400);
+			hideBurnHint();
+			closeBurnPopover();
+			onSend(true);
+		}
+	});
 	sendButton.addEventListener('pointercancel', cancelPress);
 	sendButton.addEventListener('pointerleave', cancelPress);
 	sendButton.addEventListener('contextmenu', (e) => {
@@ -1082,6 +1103,12 @@ export function setupSendBurnControl(sendButton, onSend) {
 		else openBurnPopover();
 	});
 	sendButton.addEventListener('click', (e) => {
+		if (suppressNextClick) {
+			suppressNextClick = false;
+			e.preventDefault();
+			e.stopPropagation();
+			return;
+		}
 		if (longPressed) {
 			longPressed = false;
 			e.preventDefault();
@@ -1090,7 +1117,7 @@ export function setupSendBurnControl(sendButton, onSend) {
 		}
 		hideBurnHint();
 		closeBurnPopover();
-		onSend();
+		onSend(true);
 	});
 	sendButton.addEventListener('keydown', (e) => {
 		if (e.key === 'Enter' || e.key === ' ') {
@@ -1098,7 +1125,7 @@ export function setupSendBurnControl(sendButton, onSend) {
 			cancelPress();
 			longPressed = false;
 			closeBurnPopover();
-			onSend();
+			onSend(false);
 		}
 	});
 	updateBurnButtonUI();

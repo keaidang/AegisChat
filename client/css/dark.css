@@ -1497,7 +1497,10 @@ body,
 
 @media (max-width: 768px) {
 	.chat-area {
-		padding: 10px 10px 88px !important;
+		padding: 10px 10px 12px !important;
+	}
+	.chat-input-area {
+		padding: 8px 10px calc(8px + env(safe-area-inset-bottom)) 10px !important;
 	}
 	.bubble.system {
 		font-size: 11.5px !important;

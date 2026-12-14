@@ -185,25 +185,76 @@ window.addEventListener('DOMContentLoaded', () => {
 	// Setup image paste functionality
 	const imagePasteHandler = setupImagePaste('.input-message-input');
 	
+	// 移动端软键盘视口同步：兼容 Android Chrome / 国产浏览器 / iOS Safari
+	// 动态将 visualViewport 高度写入 --nc-vvh，防止软键盘遮挡输入栏
+	function setupMobileViewportSync() {
+		const root = document.documentElement;
+		const vv = window.visualViewport;
+		let lastHeight = 0;
+		const syncViewport = () => {
+			if (window.innerWidth > 768) {
+				root.style.removeProperty('--nc-vvh');
+				return;
+			}
+			const h = Math.round(vv ? vv.height : window.innerHeight);
+			if (h > 0 && h !== lastHeight) {
+				const shrunk = lastHeight > 0 && h < lastHeight;
+				lastHeight = h;
+				root.style.setProperty('--nc-vvh', `${h}px`);
+				if (shrunk) {
+					const chatArea = $id('chat-area');
+					if (chatArea) {
+						requestAnimationFrame(() => { chatArea.scrollTop = chatArea.scrollHeight; });
+					}
+				}
+			}
+			// 防止 iOS / 部分移动端浏览器弹出键盘后把整页顶偏出可视区
+			if (vv && vv.offsetTop > 0) {
+				window.scrollTo(0, 0);
+			}
+		};
+		syncViewport();
+		if (vv) {
+			vv.addEventListener('resize', syncViewport);
+			vv.addEventListener('scroll', syncViewport);
+		}
+		window.addEventListener('resize', syncViewport);
+		if (input) {
+			input.addEventListener('focus', () => {
+				syncViewport();
+				setTimeout(syncViewport, 120);
+				setTimeout(syncViewport, 320);
+			});
+		}
+	}
+	setupMobileViewportSync();
+
 	if (input) {
-		input.focus(); // 自动聚焦 / Auto focus
 		input.addEventListener('keydown', (e) => {
+			// 中文/九宫格输入法选词组合期间按回车不误发送
+			if (e.isComposing || e.keyCode === 229) return;
 			// 按下 Enter 键并且不按 Shift，表示发送消息
 			// Pressing Enter (without Shift) sends the message
 			if (e.key === 'Enter' && !e.shiftKey) {
 				e.preventDefault();
-				sendMessage();
+				sendMessage(true);
 			}
 		});
 	}
 	
 	// 发送消息的统一函数
 	// Unified function to send messages
-	function sendMessage() {
+	function sendMessage(keepFocus = false) {
+		const wasFocused = (document.activeElement === input);
 		const text = input.innerText.trim(); // 获取输入的文本 / Get input text
 		const images = imagePasteHandler ? imagePasteHandler.getCurrentImages() : []; // 获取所有图片
 
-		if (!text && images.length === 0) return; // 如果没有文本且没有图片，则不发送
+		if (!text && images.length === 0) {
+			if (keepFocus && input && document.activeElement !== input) {
+				try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
+			}
+			return;
+		}
 		const rd = roomsData[activeRoomIndex]; // 当前房间数据 / Current room data
 		
 		if (rd && rd.chat) {
@@ -274,6 +325,21 @@ window.addEventListener('DOMContentLoaded', () => {
 				imagePasteHandler.refreshPlaceholder(); // 更新 placeholder 状态
 			}
 			autoGrowInput(); // 调整输入框高度
+
+			// 发送后保持输入框聚焦，避免移动端每次发送都收起软键盘
+			if ((keepFocus || wasFocused) && input) {
+				try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
+				try {
+					const sel = window.getSelection();
+					if (sel) {
+						const range = document.createRange();
+						range.selectNodeContents(input);
+						range.collapse(false);
+						sel.removeAllRanges();
+						sel.addRange(range);
+					}
+				} catch (e) { /* ignore */ }
+			}
 		}
 	}
 	
