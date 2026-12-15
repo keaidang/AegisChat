@@ -544,6 +544,35 @@ body,
 .member .member-name {
 	color: var(--nc-text, #222);
 }
+/* 私聊选中成员行：暗色/浅色双模式高对比度适配（覆盖 phone.css 浅紫硬编码） */
+.member.private-chat-active {
+	background-color: rgba(147, 112, 219, 0.28) !important;
+	box-shadow: inset 0 0 0 1px rgba(179, 148, 246, 0.45);
+}
+.member.private-chat-active:hover {
+	background-color: rgba(147, 112, 219, 0.38) !important;
+}
+.member.private-chat-active .member-name {
+	color: #f5f0ff !important;
+	font-weight: 600;
+}
+.member.private-chat-active .member-shield:not(.verified) {
+	color: #e9d5ff;
+	opacity: 0.92;
+}
+:root[data-color-scheme="light"] .member.private-chat-active {
+	background-color: #ede5ff !important;
+	box-shadow: inset 0 0 0 1px rgba(124, 58, 237, 0.28);
+}
+:root[data-color-scheme="light"] .member.private-chat-active:hover {
+	background-color: #e3d6ff !important;
+}
+:root[data-color-scheme="light"] .member.private-chat-active .member-name {
+	color: #2e1065 !important;
+}
+:root[data-color-scheme="light"] .member.private-chat-active .member-shield:not(.verified) {
+	color: #5b21b6;
+}
 
 /* ---- 补:登录/帮助里的标题与浮标 ---- */
 .login-modal-card h1,
@@ -1537,6 +1566,83 @@ body,
 	font-family: var(--nc-font-mono);
 	font-size: 12px;
 	cursor: pointer;
+}
+
+/* 系统浅色且尚未手动指定 data-color-scheme="dark" 时，首屏即应用完整浅色组件覆写，避免首次进入出现深浅混搭 */
+@media (prefers-color-scheme: light) {
+	:root:not([data-color-scheme="dark"]) .main::before {
+		background-image: radial-gradient(circle, rgba(44, 0, 30, 0.16) 1.2px, transparent 1.2px) !important;
+	}
+	:root:not([data-color-scheme="dark"]) .main::after {
+		opacity: 1;
+		background-image:
+			url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 260 150' fill='none'><path d='M130 14L172 30V64C172 91 153 111 130 119C107 111 88 91 88 64V30L130 14Z' stroke='%232c001e' stroke-opacity='0.15' stroke-width='2.2'/><path d='M117 65L126 74L145 54' stroke='%23e95420' stroke-opacity='0.28' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/><text x='130' y='140' text-anchor='middle' fill='%232c001e' fill-opacity='0.18' font-family='monospace' font-size='12' letter-spacing='3'>AEGIS // E2EE</text></svg>"),
+			radial-gradient(ellipse at center, var(--nc-term-bg, #ffffff) 42%, transparent 74%);
+	}
+	:root:not([data-color-scheme="dark"]) #chat-container {
+		background: #ffffff;
+	}
+	:root:not([data-color-scheme="dark"]) .sidebar,
+	:root:not([data-color-scheme="dark"]) .settings-sidebar,
+	:root:not([data-color-scheme="dark"]) .rightbar,
+	:root:not([data-color-scheme="dark"]) .rightbar-tabs,
+	:root:not([data-color-scheme="dark"]) .members {
+		background: #f5f3f4 !important;
+	}
+	:root:not([data-color-scheme="dark"]) .sidebar-user,
+	:root:not([data-color-scheme="dark"]) .settings-header,
+	:root:not([data-color-scheme="dark"]) .main-header,
+	:root:not([data-color-scheme="dark"]) .rightbar-header {
+		background: #fbfafa !important;
+	}
+	:root:not([data-color-scheme="dark"]) .bubble.me:hover,
+	:root:not([data-color-scheme="dark"]) .bubble.other:hover {
+		background: rgba(0, 0, 0, 0.03) !important;
+	}
+	:root:not([data-color-scheme="dark"]) .chat-input-area {
+		background: #f5f3f4 !important;
+	}
+	:root:not([data-color-scheme="dark"]) .recall-ctrl:hover {
+		background: rgba(201, 60, 55, 0.1);
+		border-color: rgba(201, 60, 55, 0.45);
+		color: #b42318;
+	}
+	:root:not([data-color-scheme="dark"]) .send-message-btn[data-burn-tip]::after {
+		background: #1f1b20;
+		color: #ffffff;
+	}
+	:root:not([data-color-scheme="dark"]) .burn-hold-hint {
+		background: #fffbeb;
+		color: #b45309;
+		border-color: rgba(217, 119, 6, 0.45);
+		box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+	}
+	:root:not([data-color-scheme="dark"]) .burn-ttl-popover {
+		background: #ffffff;
+		color: #1f1b20;
+		box-shadow: 0 12px 30px rgba(0, 0, 0, 0.16);
+	}
+	:root:not([data-color-scheme="dark"]) .bubble .burn-badge {
+		background: rgba(217, 119, 6, 0.1);
+		border-color: rgba(217, 119, 6, 0.35);
+		color: #b45309;
+	}
+	:root:not([data-color-scheme="dark"]) .member.private-chat-active {
+		background-color: #ede5ff !important;
+		box-shadow: inset 0 0 0 1px rgba(124, 58, 237, 0.28);
+	}
+	:root:not([data-color-scheme="dark"]) .member.private-chat-active:hover {
+		background-color: #e3d6ff !important;
+	}
+	:root:not([data-color-scheme="dark"]) .member.private-chat-active .member-name {
+		color: #2e1065 !important;
+	}
+	:root:not([data-color-scheme="dark"]) .member.private-chat-active .member-shield:not(.verified) {
+		color: #5b21b6;
+	}
+	:root:not([data-color-scheme="dark"]) .member-shield.verified {
+		color: #16a34a;
+	}
 }
 
 /* 禁止浏览器打印 / 导出 PDF */

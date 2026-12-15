@@ -1111,9 +1111,20 @@ class AegisChat {
 		}
 	}
 
+	// 同步查询对端是否已验证安全码(供成员列表盾牌状态即时渲染)
+	isPeerVerified(clientId) {
+		const ch = this.channel[clientId];
+		if (!ch || !ch.peerIdPub) return false;
+		if (ch._verifiedLocally) return true;
+		const store = this._verifiedStore();
+		const rec = Object.prototype.hasOwnProperty.call(store, ch.peerIdPub) ? store[ch.peerIdPub] : null;
+		return !!(rec && rec.verified);
+	}
+
 	markPeerVerified(clientId) {
 		const ch = this.channel[clientId];
 		if (!ch || !ch.peerIdPub) return;
+		ch._verifiedLocally = true;
 		(async () => {
 			try {
 				const myPub = await getIdentityPublicB64();

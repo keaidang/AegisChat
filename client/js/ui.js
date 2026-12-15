@@ -464,10 +464,17 @@ export function createUserItem(user, isMe) {
 	const safeUserName = escapeHTML(rawName);
 	div.innerHTML = `<span class="avatar"></span><div class="member-info"><div class="member-name">${safeUserName}${isMe?t('ui.me', ' (me)'):''}</div></div>`;
 	if (!isMe) {
+		const isVerified = !!(rd && rd.chat && typeof rd.chat.isPeerVerified === 'function' && rd.chat.isPeerVerified(user.clientId));
 		const shield = document.createElement('button');
-		shield.className = 'member-shield';
-		shield.title = t('identity.safety_btn', '核对安全码(防中间人)');
-		shield.textContent = '🛡';
+		shield.type = 'button';
+		shield.className = 'member-shield' + (isVerified ? ' verified' : '');
+		shield.title = isVerified
+			? t('identity.verified_btn', '已验证安全码（点击查看）')
+			: t('identity.safety_btn', '核对安全码(防中间人)');
+		shield.setAttribute('aria-label', shield.title);
+		shield.innerHTML = isVerified
+			? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path class="shield-body" d="M12 2L4 5.5V11.5C4 16.55 7.41 21.26 12 22.5C16.59 21.26 20 16.55 20 11.5V5.5L12 2Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 12.2L10.9 14.6L15.8 9.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+			: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path class="shield-body" d="M12 2L4 5.5V11.5C4 16.55 7.41 21.26 12 22.5C16.59 21.26 20 16.55 20 11.5V5.5L12 2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 		shield.addEventListener('click', (e) => { e.stopPropagation(); openSafetyModal(user.clientId, rawName); });
 		div.appendChild(shield);
 	}
@@ -1365,5 +1372,10 @@ export async function openSafetyModal(clientId, name) {
 	`);
 	overlay.querySelector('.q-cancel').onclick = close;
 	const vb = overlay.querySelector('.q-verify');
-	if (vb) vb.onclick = () => { chat.markPeerVerified(clientId); close(); window.addSystemMsg && window.addSystemMsg(t('identity.verified_done', '已标记该成员身份为已验证。')); };
+	if (vb) vb.onclick = () => {
+		chat.markPeerVerified(clientId);
+		close();
+		renderUserList(false);
+		window.addSystemMsg && window.addSystemMsg(t('identity.verified_done', '已标记该成员身份为已验证。'));
+	};
 }

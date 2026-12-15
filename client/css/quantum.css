@@ -162,18 +162,34 @@
 	user-select: all;
 	word-break: break-all;
 }
-/* 成员列表的 🛡 按钮 */
+/* 成员列表的安全码盾牌按钮 */
 .member-shield {
 	border: none;
 	background: transparent;
-	font-size: 15px;
-	cursor: pointer;
-	padding: 2px 6px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
 	border-radius: 6px;
-	opacity: 0.7;
+	color: var(--nc-text-muted, #666);
+	opacity: 0.78;
+	cursor: pointer;
 	flex: 0 0 auto;
+	transition: color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
 }
 .member-shield:hover { opacity: 1; background: var(--nc-surface-hover, #f5f5f5); }
+.member-shield.verified {
+	color: #22c55e;
+	opacity: 1;
+}
+.member-shield.verified svg path.shield-body {
+	fill: rgba(34, 197, 94, 0.18);
+}
+:root[data-color-scheme="light"] .member-shield.verified {
+	color: #16a34a;
+}
 
 /* 终端弹窗容器与预约房间卡片 */
 .login-modal-card.q-term-modal {

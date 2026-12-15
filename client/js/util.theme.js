@@ -77,6 +77,7 @@ export function applyTheme(themeId) {
 // Initialize theme on page load
 // 页面加载时初始化主题
 export function initTheme() {
+	initColorScheme();
 	const currentTheme = getCurrentTheme();
 	applyTheme(currentTheme.id);
 }
@@ -145,10 +146,27 @@ export function toggleColorScheme() {
 	return next;
 }
 
-// 页面加载时应用已保存的配色
+let colorSchemeMediaBound = false;
+
+// 页面加载时应用配色（auto 时同步当前系统浅/暗色到 data-color-scheme，确保首屏即命中全部浅色规则）
 export function initColorScheme() {
-	const s = getColorScheme();
-	if (s === 'light' || s === 'dark') {
-		document.documentElement.setAttribute('data-color-scheme', s);
+	document.documentElement.setAttribute('data-color-scheme', effectiveColorScheme());
+	if (!colorSchemeMediaBound && window.matchMedia) {
+		colorSchemeMediaBound = true;
+		const mq = window.matchMedia('(prefers-color-scheme: dark)');
+		const onOsChange = () => {
+			if (getColorScheme() === 'auto') {
+				const next = mq.matches ? 'dark' : 'light';
+				document.documentElement.setAttribute('data-color-scheme', next);
+				try {
+					window.dispatchEvent(new CustomEvent('colorSchemeChange', { detail: { scheme: next } }));
+				} catch (e) { /* ignore */ }
+			}
+		};
+		if (typeof mq.addEventListener === 'function') {
+			mq.addEventListener('change', onOsChange);
+		} else if (typeof mq.addListener === 'function') {
+			mq.addListener(onOsChange);
+		}
 	}
 }
