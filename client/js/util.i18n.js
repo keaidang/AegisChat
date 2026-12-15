@@ -236,6 +236,25 @@ const LANGUAGES = {
 			'legal.sec4_b': 'This service is provided "AS IS" without warranty of any kind. The operator reserves the right to restrict access or discontinue the service at any time without prior notice.',
 			'legal.sec5_t': '5. Contact',
 			'legal.sec5_b': 'For compliance inquiries or infrastructure-level reports, please contact: abuse@vjjj.de.',
+
+			// Contact author (PGP encrypted email)
+			'contact.link': 'Contact',
+			'contact.title': 'Contact Author (PGP Only)',
+			'contact.badge': 'PGP ENCRYPTED EMAIL ONLY',
+			'contact.email_label': 'Email',
+			'contact.key_meta': 'RSA-4096 · Key ID 1BB841E6 · Expires 2028-12-14',
+			'contact.fp_label': 'PGP Fingerprint (40-hex)',
+			'contact.rule_title': 'Before You Email',
+			'contact.rule_1': 'Encrypt your message with the PGP public key below. Unencrypted plaintext emails may be ignored.',
+			'contact.rule_2': 'Attach or paste your own PGP public key so I can send an encrypted reply.',
+			'contact.rule_3': 'Do not put sensitive details in the Subject line (email headers are not PGP-encrypted).',
+			'contact.copy_email': 'Copy',
+			'contact.copy_fp': 'Copy Fingerprint',
+			'contact.copy_key': 'Copy PGP Key',
+			'contact.download_key': 'Download pgp.txt',
+			'contact.copied': 'Copied ✓',
+			'contact.copy_fail': 'Copy failed — download pgp.txt',
+			'contact.loading': 'Loading...'
 		}
 	},
 	zh: {
@@ -471,6 +490,25 @@ const LANGUAGES = {
 			'legal.sec4_b': '本服务按“现状（AS IS）”提供，不作可用性或持续运营承诺。运营方保留在必要时随时调整、限制访问或停止服务的权利。',
 			'legal.sec5_t': '5. 联系与反馈',
 			'legal.sec5_b': '如有合规咨询或基础设施层面的滥用反馈，请联系：abuse@vjjj.de。',
+
+			// 联系作者（PGP 加密邮件）
+			'contact.link': '联系作者',
+			'contact.title': '联系作者（仅限 PGP 加密邮件）',
+			'contact.badge': '仅接受 PGP 端到端加密邮件',
+			'contact.email_label': '联系邮箱',
+			'contact.key_meta': 'RSA-4096 · Key ID 1BB841E6 · 有效期至 2028-12-14',
+			'contact.fp_label': 'PGP 公钥指纹（40 位核验）',
+			'contact.rule_title': '发信须知',
+			'contact.rule_1': '请务必使用下方 PGP 公钥加密邮件正文后再发送，未加密的明文邮件可能会被直接忽略。',
+			'contact.rule_2': '请在邮件中附上你自己的 PGP 公钥（附件或正文），以便作者加密回信。',
+			'contact.rule_3': '邮件主题（Subject）默认不加密，请勿在标题中填写任何敏感信息。',
+			'contact.copy_email': '复制',
+			'contact.copy_fp': '复制指纹',
+			'contact.copy_key': '复制完整公钥',
+			'contact.download_key': '下载 pgp.txt',
+			'contact.copied': '已复制 ✓',
+			'contact.copy_fail': '复制失败，请直接下载',
+			'contact.loading': '读取中...'
 		}
 	}
 };

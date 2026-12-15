@@ -1,0 +1,6 @@
+Contact: mailto:contact@vjjj.de
+Contact: mailto:abuse@vjjj.de
+Encryption: https://vjjj.de/pgp.txt
+Preferred-Languages: zh, en
+Canonical: https://vjjj.de/.well-known/security.txt
+Expires: 2028-12-14T05:24:57.000Z

@@ -83,6 +83,7 @@ import {	renderUserList,       // 渲染用户列表 / Render user list
 	quickStartEncrypted,  // 快速开始(加密) / Quick start (encrypted)
 	openAppointmentModal, // 预约房间 / Appointment
 	openLegalNoticeModal, // 合规与免责声明 / Legal & compliance notice
+	openContactModal,     // 联系作者（PGP 加密邮件） / Contact author (PGP)
 	setupSendBurnControl, // 长按发送按钮设置 1-10s 阅后即焚
 	updateBurnButtonUI    // 刷新发送按钮阅后即焚徽标
 } from './ui.js';
@@ -157,6 +158,13 @@ window.addEventListener('DOMContentLoaded', () => {
 	};
 	bindLegalTrigger(document.getElementById('legal-link'));
 	bindLegalTrigger(document.getElementById('legal-inline-link'));
+	const contactLink = document.getElementById('contact-link');
+	if (contactLink) {
+		contactLink.addEventListener('click', (e) => {
+			e.preventDefault();
+			openContactModal();
+		});
+	}
 	// 登录表单的输入过滤(userName/roomName 去空白符号,password 保留符号)已统一在 initLoginForm / regenerateLoginForm 中绑定
 	
 	// 初始化翻转卡片功能 / Initialize flip card functionality

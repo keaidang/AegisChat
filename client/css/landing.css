@@ -503,8 +503,12 @@ body.login-page .powered-by {
 
 .powered-links {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
+	justify-content: center;
+	gap: 4px 8px;
+	max-width: 100%;
+	padding: 0 8px;
 }
 
 body.login-page .powered-by .powered-link {

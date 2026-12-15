@@ -1299,6 +1299,125 @@ export function openLegalNoticeModal() {
 	overlay.querySelector('.q-ok').onclick = close;
 }
 
+// 联系作者（PGP 加密邮件）弹窗：从首页页脚"联系作者"点击进入
+export function openContactModal() {
+	const email = 'contact@vjjj.de';
+	const fpLine1 = 'E7EF D99C 915D 0463 67ED';
+	const fpLine2 = '5137 78BB 688C 1BB8 41E6';
+	const fpFull = `${fpLine1} ${fpLine2}`;
+
+	const copyText = async (text) => {
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			await navigator.clipboard.writeText(text);
+			return true;
+		}
+		const ta = document.createElement('textarea');
+		ta.value = text;
+		ta.style.position = 'fixed';
+		ta.style.opacity = '0';
+		document.body.appendChild(ta);
+		ta.select();
+		const ok = document.execCommand('copy');
+		document.body.removeChild(ta);
+		return ok;
+	};
+
+	const flashBtn = (btn, msg) => {
+		if (!btn) return;
+		const orig = btn.dataset.origLabel || btn.textContent;
+		btn.dataset.origLabel = orig;
+		btn.textContent = msg;
+		btn.classList.add('is-copied');
+		clearTimeout(btn._copyTimer);
+		btn._copyTimer = setTimeout(() => {
+			btn.textContent = orig;
+			btn.classList.remove('is-copied');
+		}, 1800);
+	};
+
+	const { overlay, close } = modalShell(`
+		<div class="contact-head-wrap">
+			<span class="contact-badge">🔐 ${escapeHTML(t('contact.badge', '仅接受 PGP 端到端加密邮件'))}</span>
+			<h1 class="q-modal-head contact-title">${escapeHTML(t('contact.title', '联系作者（仅限 PGP 加密邮件）'))}</h1>
+		</div>
+
+		<div class="contact-scroll">
+			<div class="contact-card">
+				<div class="contact-row">
+					<div class="contact-row-main">
+						<div class="contact-label">${escapeHTML(t('contact.email_label', '联系邮箱'))}</div>
+						<a class="contact-email" href="mailto:${email}">${email}</a>
+					</div>
+					<button type="button" class="contact-mini-btn" id="contact-copy-email">${escapeHTML(t('contact.copy_email', '复制'))}</button>
+				</div>
+				<div class="contact-meta">${escapeHTML(t('contact.key_meta', 'RSA-4096 · Key ID 1BB841E6 · 有效期至 2028-12-14'))}</div>
+				<div class="contact-fp-block">
+					<div class="contact-fp-head">
+						<span class="contact-label">${escapeHTML(t('contact.fp_label', 'PGP 公钥指纹（40 位核验）'))}</span>
+						<button type="button" class="contact-mini-btn" id="contact-copy-fp">${escapeHTML(t('contact.copy_fp', '复制指纹'))}</button>
+					</div>
+					<div class="contact-fp-val"><span>${fpLine1}</span><span>${fpLine2}</span></div>
+				</div>
+			</div>
+
+			<div class="contact-rules">
+				<div class="contact-rules-title">⚠️ ${escapeHTML(t('contact.rule_title', '发信须知'))}</div>
+				<ol class="contact-rules-list">
+					<li>${escapeHTML(t('contact.rule_1', '请务必使用下方 PGP 公钥加密邮件正文后再发送，未加密的明文邮件可能会被直接忽略。'))}</li>
+					<li>${escapeHTML(t('contact.rule_2', '请在邮件中附上你自己的 PGP 公钥（附件或正文），以便作者加密回信。'))}</li>
+					<li>${escapeHTML(t('contact.rule_3', '邮件主题（Subject）默认不加密，请勿在标题中填写任何敏感信息。'))}</li>
+				</ol>
+			</div>
+		</div>
+
+		<div class="contact-actions">
+			<button type="button" class="q-btn q-btn-ghost contact-key-btn" id="contact-copy-key">${escapeHTML(t('contact.copy_key', '复制完整公钥'))}</button>
+			<a class="q-btn q-btn-ghost contact-dl-btn" href="/pgp.txt" download="vjjj-de-contact-pgp.asc">${escapeHTML(t('contact.download_key', '下载 pgp.txt'))}</a>
+			<button type="button" class="q-ok q-btn q-btn-primary">${escapeHTML(t('quantum.explain_close', 'Got it'))}</button>
+		</div>
+	`, 'aegis@node: ~/contact --pgp');
+
+	overlay.querySelector('.q-ok').onclick = close;
+
+	const copyEmailBtn = overlay.querySelector('#contact-copy-email');
+	if (copyEmailBtn) {
+		copyEmailBtn.onclick = async () => {
+			try {
+				await copyText(email);
+				flashBtn(copyEmailBtn, t('contact.copied', '已复制 ✓'));
+			} catch (e) { /* ignore */ }
+		};
+	}
+
+	const copyFpBtn = overlay.querySelector('#contact-copy-fp');
+	if (copyFpBtn) {
+		copyFpBtn.onclick = async () => {
+			try {
+				await copyText(fpFull);
+				flashBtn(copyFpBtn, t('contact.copied', '已复制 ✓'));
+			} catch (e) { /* ignore */ }
+		};
+	}
+
+	const copyKeyBtn = overlay.querySelector('#contact-copy-key');
+	if (copyKeyBtn) {
+		copyKeyBtn.onclick = async () => {
+			const orig = copyKeyBtn.dataset.origLabel || copyKeyBtn.textContent;
+			copyKeyBtn.dataset.origLabel = orig;
+			copyKeyBtn.textContent = t('contact.loading', '读取中...');
+			try {
+				const res = await fetch('/pgp.txt', { cache: 'no-cache' });
+				if (!res.ok) throw new Error('HTTP ' + res.status);
+				const keyText = await res.text();
+				await copyText(keyText.trim());
+				flashBtn(copyKeyBtn, t('contact.copied', '已复制 ✓'));
+			} catch (e) {
+				flashBtn(copyKeyBtn, t('contact.copy_fail', '复制失败，请直接下载'));
+			}
+		};
+	}
+}
+
 // 关闭需显式本地授权(对应"降级只能由本地 force"铁律)。
 export function openQuantumDisableModal() {
 	const chat = getActiveChat();
