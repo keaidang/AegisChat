@@ -520,6 +520,14 @@ body.login-page .powered-by .powered-link:hover {
 	color: var(--nc-accent);
 }
 
+.powered-copy {
+	margin-top: 2px;
+	font-size: 11px;
+	color: var(--nc-text-faint);
+	opacity: 0.82;
+	letter-spacing: 0.03em;
+}
+
 /* ====== 桌面端等比放大 ====== */
 @media (min-width: 768px) {
 	.brand-hero { margin-bottom: 26px; }
