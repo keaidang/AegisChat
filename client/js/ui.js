@@ -977,6 +977,7 @@ export function updateBurnButtonUI() {
 
 let burnPopoverEl = null;
 let burnPopoverAbort = null;
+let burnPopoverOpenedAt = 0;
 
 function closeBurnPopover() {
 	if (burnPopoverEl) {
@@ -998,6 +999,8 @@ function openBurnPopover() {
 	const pop = document.createElement('div');
 	pop.className = 'burn-ttl-popover';
 	pop.setAttribute('role', 'dialog');
+	// 点击时长选项时不夺走输入框焦点，避免移动端软键盘闪烁回落
+	pop.addEventListener('mousedown', (e) => { e.preventDefault(); });
 
 	const title = document.createElement('div');
 	title.className = 'burn-ttl-title';
@@ -1032,10 +1035,12 @@ function openBurnPopover() {
 
 	host.appendChild(pop);
 	burnPopoverEl = pop;
+	burnPopoverOpenedAt = Date.now();
 	burnPopoverAbort = new AbortController();
 	const sig = burnPopoverAbort.signal;
 	setTimeout(() => {
 		document.addEventListener('pointerdown', (e) => {
+			if (Date.now() - burnPopoverOpenedAt < 300) return;
 			if (burnPopoverEl && !burnPopoverEl.contains(e.target) && !e.target.closest('.send-message-btn')) {
 				closeBurnPopover();
 			}
@@ -1046,13 +1051,15 @@ function openBurnPopover() {
 	}, 0);
 }
 
-// 绑定发送按钮：短按发送（不夺走输入框焦点以保持软键盘常驻），长按(>=420ms)或右键弹出 1-10s 阅后即焚选择器
+// 绑定发送按钮：短按发送（不夺走输入框焦点以保持软键盘常驻），长按(>=380ms)或右键弹出 1-10s 阅后即焚选择器
 export function setupSendBurnControl(sendButton, onSend) {
 	if (!sendButton || typeof onSend !== 'function') return;
 	let pressTimer = null;
 	let longPressed = false;
 	let pointerMoved = false;
 	let suppressNextClick = false;
+	let suppressClickTimer = null;
+	let lastPointerType = 'mouse';
 	let startX = 0;
 	let startY = 0;
 
@@ -1063,6 +1070,27 @@ export function setupSendBurnControl(sendButton, onSend) {
 		}
 	};
 
+	const armSuppressClick = (ms = 600) => {
+		suppressNextClick = true;
+		if (suppressClickTimer) clearTimeout(suppressClickTimer);
+		suppressClickTimer = setTimeout(() => {
+			suppressNextClick = false;
+			suppressClickTimer = null;
+		}, ms);
+	};
+
+	const triggerLongPressOpen = () => {
+		cancelPress();
+		longPressed = true;
+		armSuppressClick(600);
+		if (!burnPopoverEl) {
+			openBurnPopover();
+			if (lastPointerType === 'touch' && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+				try { navigator.vibrate(18); } catch (e) { /* ignore */ }
+			}
+		}
+	};
+
 	// 阻止 mousedown 触发焦点转移，防止桌面/Android 浏览器点击发送时收起软键盘
 	sendButton.addEventListener('mousedown', (e) => {
 		e.preventDefault();
@@ -1070,6 +1098,7 @@ export function setupSendBurnControl(sendButton, onSend) {
 
 	sendButton.addEventListener('pointerdown', (e) => {
 		if (e.button && e.button !== 0) return;
+		lastPointerType = e.pointerType || 'mouse';
 		longPressed = false;
 		pointerMoved = false;
 		startX = e.clientX;
@@ -1077,46 +1106,58 @@ export function setupSendBurnControl(sendButton, onSend) {
 		cancelPress();
 		pressTimer = setTimeout(() => {
 			pressTimer = null;
-			longPressed = true;
-			openBurnPopover();
-		}, 420);
+			triggerLongPressOpen();
+		}, 380);
 	});
 	sendButton.addEventListener('pointermove', (e) => {
-		if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+		// 移动端长按时拇指容易轻微抖动，放宽至 18px 避免误取消长按
+		if (Math.hypot(e.clientX - startX, e.clientY - startY) > 18) {
 			pointerMoved = true;
 			cancelPress();
 		}
 	});
 	sendButton.addEventListener('pointerup', (e) => {
 		cancelPress();
-		// 移动端触摸轻点发送：在 pointerup 直接发送并阻止默认失焦，避免发送后软键盘回落
-		if (e.pointerType === 'touch' && !longPressed && !pointerMoved) {
+		// 长按已弹出选择器时，松手仅阻止后续合成 click，保持弹窗常驻以便选择时长
+		if (longPressed) {
 			e.preventDefault();
-			suppressNextClick = true;
-			setTimeout(() => { suppressNextClick = false; }, 400);
+			armSuppressClick(600);
+			longPressed = false;
+			return;
+		}
+		// 移动端触摸轻点发送：在 pointerup 直接发送并阻止默认失焦，避免发送后软键盘回落
+		if (e.pointerType === 'touch' && !pointerMoved) {
+			e.preventDefault();
+			armSuppressClick(400);
 			hideBurnHint();
 			closeBurnPopover();
 			onSend(true);
 		}
 	});
-	sendButton.addEventListener('pointercancel', cancelPress);
-	sendButton.addEventListener('pointerleave', cancelPress);
+	sendButton.addEventListener('pointercancel', () => {
+		cancelPress();
+		if (longPressed) {
+			armSuppressClick(600);
+			longPressed = false;
+		}
+	});
+	sendButton.addEventListener('pointerleave', (e) => {
+		if (e.pointerType !== 'touch') cancelPress();
+	});
 	sendButton.addEventListener('contextmenu', (e) => {
 		e.preventDefault();
 		cancelPress();
-		// 移动端长按刚触发弹窗后系统常会紧接着派发 contextmenu,此时不再误关弹窗
-		if (longPressed) return;
+		// 移动端长按会由系统派发 contextmenu：只负责打开/保持弹窗，绝不在松手或重复派发时误关
+		if (lastPointerType === 'touch' || e.pointerType === 'touch') {
+			triggerLongPressOpen();
+			return;
+		}
+		if (longPressed || Date.now() - burnPopoverOpenedAt < 400) return;
 		if (burnPopoverEl) closeBurnPopover();
 		else openBurnPopover();
 	});
 	sendButton.addEventListener('click', (e) => {
-		if (suppressNextClick) {
-			suppressNextClick = false;
-			e.preventDefault();
-			e.stopPropagation();
-			return;
-		}
-		if (longPressed) {
+		if (suppressNextClick || longPressed) {
 			longPressed = false;
 			e.preventDefault();
 			e.stopPropagation();
