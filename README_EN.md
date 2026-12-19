@@ -1,15 +1,15 @@
-# AegisChat
+﻿# AegisChat
 
-> AegisChat (formerly NodeCrypt) is a fork of this end-to-end encrypted chat system, adding an optional **post-quantum mode**. The 🛡 toggle enables X25519 + ML-KEM-768 hybrid key exchange per room; the default stays classical E2EE with zero regression. Enabling it prompts all members to re-negotiate in place (with the overhead clearly stated), and the server **cannot silently downgrade**.
+> AegisChat (formerly NodeCrypt) is a fork of this end-to-end encrypted chat system, adding an optional **post-quantum mode**. The 馃洝 toggle enables X25519 + ML-KEM-768 hybrid key exchange per room; the default stays classical E2EE with zero regression. Enabling it prompts all members to re-negotiate in place (with the overhead clearly stated), and the server **cannot silently downgrade**.
 
-🌐 **[中文版 README](README.md)**
+馃寪 **[涓枃鐗?README](README.md)**
 
-## 🚀 Deployment Instructions
+## 馃殌 Deployment Instructions
 
 ### Method 1: One-Click Deploy to Cloudflare Workers
 
 Click the button below for one-click deployment to Cloudflare Workers:
-[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button?projectName=NodeCrypt)](https://deploy.workers.cloudflare.com/?url=https://github.com/shuaiplus/NodeCrypt)
+[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button?projectName=NodeCrypt)](https://deploy.workers.cloudflare.com/?url=https://github.com/keaidang/AegisChat)
 > Note: This method creates a new project based on the main repository. Future updates to the main repository will not be automatically synchronized.
 
 ### Method 2: Auto-Sync Fork and Deploy (Recommended for Long-term Maintenance)
@@ -29,16 +29,16 @@ Access http://localhost:80
 After cloning the project and installing dependencies, use `npm run dev` to start the development server.
 Use `npm run deploy` to deploy to Cloudflare Workers.
 
-## 📝 Project Introduction
+## 馃摑 Project Introduction
 
-AegisChat is a truly end-to-end encrypted (E2EE) chat system with a complete zero-knowledge architecture: servers, network intermediaries, and even system administrators cannot access any plaintext message content. All encryption and decryption happens locally on the client, and the server acts only as a **blind relay** — no database, no message history.
+AegisChat is a truly end-to-end encrypted (E2EE) chat system with a complete zero-knowledge architecture: servers, network intermediaries, and even system administrators cannot access any plaintext message content. All encryption and decryption happens locally on the client, and the server acts only as a **blind relay** 鈥?no database, no message history.
 
 On top of that, AegisChat offers **two security levels**, switchable per room:
 
 - **Classical mode (default)**: Curve25519 end-to-end key agreement + XChaCha20-Poly1305 AEAD for message bodies. Works out of the box with zero extra overhead.
-- **🛡 Post-quantum mode (optional)**: layers **X25519 + ML-KEM-768 hybrid key agreement** (the NIST-standardized post-quantum KEM) on top of the classical base, defending against "harvest-now, decrypt-later (HNDL)" attacks. Enabling it requires all members to re-negotiate in place, and the server **cannot silently downgrade**.
-- **🔥 Ephemeral Messaging (Burn-after-Reading, Recall & Purge-on-Leave)**:
-  - **1–10s Burn-after-reading**: Long-press (≥ 420ms) or right-click the Send button to arm a `1–10s` countdown for text, images, and files. The timer starts **only after the recipient views the message** (with background-tab resume expiry handling), notifications mask the body (`[Burn-after-reading message]`), and expired items are purged from chat history, DOM, and `fileTransfers`.
+- **馃洝 Post-quantum mode (optional)**: layers **X25519 + ML-KEM-768 hybrid key agreement** (the NIST-standardized post-quantum KEM) on top of the classical base, defending against "harvest-now, decrypt-later (HNDL)" attacks. Enabling it requires all members to re-negotiate in place, and the server **cannot silently downgrade**.
+- **馃敟 Ephemeral Messaging (Burn-after-Reading, Recall & Purge-on-Leave)**:
+  - **1鈥?0s Burn-after-reading**: Long-press (鈮?420ms) or right-click the Send button to arm a `1鈥?0s` countdown for text, images, and files. The timer starts **only after the recipient views the message** (with background-tab resume expiry handling), notifications mask the body (`[Burn-after-reading message]`), and expired items are purged from chat history, DOM, and `fileTransfers`.
   - **One-click recall (`recall_all`)**: Click **Recall** in the room header to wipe all messages and files you sent in that room across all connected peers (including in-flight chunked transfers and peers in PQ-only rooms).
   - **Purge on leave**: When a peer leaves or disconnects, their sent messages and file transfer caches in that room are automatically destroyed.
 
@@ -48,22 +48,22 @@ On top of that, AegisChat offers **two security levels**, switchable per room:
 - **Communication**: Real-time bidirectional WebSocket communication
 - **Build**: Vite modern build tool
 
-## 🛡 Post-Quantum Encryption (Optional Mode)
+## 馃洝 Post-Quantum Encryption (Optional Mode)
 
-**The problem it solves**: Today's elliptic-curve key agreements (Curve25519 / P-384 ECDH) and RSA authentication are broken by **Shor's algorithm** on a sufficiently powerful quantum computer. An attacker can **record your encrypted traffic now** and decrypt it in bulk once quantum machines arrive — this is **Harvest-Now-Decrypt-Later (HNDL)**. AegisChat's post-quantum mode is built for exactly these "high-value, must-stay-secret-for-years" conversations.
+**The problem it solves**: Today's elliptic-curve key agreements (Curve25519 / P-384 ECDH) and RSA authentication are broken by **Shor's algorithm** on a sufficiently powerful quantum computer. An attacker can **record your encrypted traffic now** and decrypt it in bulk once quantum machines arrive 鈥?this is **Harvest-Now-Decrypt-Later (HNDL)**. AegisChat's post-quantum mode is built for exactly these "high-value, must-stay-secret-for-years" conversations.
 
 **What it does**:
-- Each peer's session key is derived from a **hybrid** of `X25519 (classical fallback) + ML-KEM-768 (quantum-resistant)`. Even if one is broken in the future, the other still protects you — security only goes up, never down.
+- Each peer's session key is derived from a **hybrid** of `X25519 (classical fallback) + ML-KEM-768 (quantum-resistant)`. Even if one is broken in the future, the other still protects you 鈥?security only goes up, never down.
 - Key derivation uses standard **HKDF** (binding the room, both ephemeral keys, and room password into the derivation), end-to-end messages use **XChaCha20-Poly1305 AEAD** (tamper-evident, with directional AAD and replay sequence numbers), and the relay channel uses **AES-256-GCM**.
-- The negotiated suite is **bound into the key**: any handshake result below a peer's recorded security floor makes the derived keys mismatch and decryption fail outright — so a downgrade is not silently allowed, it breaks the session.
+- The negotiated suite is **bound into the key**: any handshake result below a peer's recorded security floor makes the derived keys mismatch and decryption fail outright 鈥?so a downgrade is not silently allowed, it breaks the session.
 
-**Why it is opt-in (the cost)**: Browsers don't yet natively support post-quantum algorithms, so an enabling client downloads a one-time ~0.6–1 MB WebAssembly crypto module, handshake public keys grow from 32 B to ~1.2 KB (~30× wire size), and each peer spends a few extra ms of CPU during handshake. That's why the mode is **off by default and enabled per room**; the vast majority of users stay on the zero-overhead classical mode.
+**Why it is opt-in (the cost)**: Browsers don't yet natively support post-quantum algorithms, so an enabling client downloads a one-time ~0.6鈥? MB WebAssembly crypto module, handshake public keys grow from 32 B to ~1.2 KB (~30脳 wire size), and each peer spends a few extra ms of CPU during handshake. That's why the mode is **off by default and enabled per room**; the vast majority of users stay on the zero-overhead classical mode.
 
 **Scope note**: the post-quantum mode protects the **long-term confidentiality of message bodies**. It does not remove metadata exposure (who is in which room, who you DM, message sizes/timing) to traffic analysis, and it does not retroactively protect messages sent before you switched it on.
 
 
 
-## 🔐 Zero-Knowledge Architecture Design
+## 馃攼 Zero-Knowledge Architecture Design
 
 ### Core Principles
 - **Server Blind Relay**: The server can never decrypt message content, only responsible for encrypted data relay
@@ -105,7 +105,7 @@ Room passwords are stretched via **PBKDF2-HMAC-SHA256 (300,000 iterations, salte
 - **Client Communication**: Uses **XChaCha20-Poly1305** (24-byte random nonce + directional room/peer AAD + monotonic replay sequence numbers) to encrypt chat content between clients
 - Each message uses an independent random IV/nonce; any bit-flip or cross-context replay is rejected on authentication
 
-## 🔄 Complete Encryption Process
+## 馃攧 Complete Encryption Process
 
 ```mermaid
 sequenceDiagram
@@ -154,7 +154,7 @@ sequenceDiagram
     Note over O: Decrypt AES-256 transport layer<br/>ChaCha20 decrypt to get message content
 ```
 
-## 🛠️ Technical Implementation
+## 馃洜锔?Technical Implementation
 
 - **Web Cryptography API**: Native browser cryptography (RSA-2048, ECDH P-384, ECDSA P-256, PBKDF2-HMAC-SHA256) with hardware acceleration
 - **@noble/ciphers**: Audited pure-JavaScript AEAD library implementing XChaCha20-Poly1305 and AES-256-GCM
@@ -162,7 +162,7 @@ sequenceDiagram
 - **elliptic.js**: Elliptic curve cryptography library implementing Curve25519
 - **js-sha256**: SHA-256 and HMAC-SHA256 (HKDF) implementation
 
-## 🔬 Security Verification
+## 馃敩 Security Verification
 
 ### Encryption Process Verification
 Users can observe the complete encryption and decryption process through browser developer tools to verify that messages are indeed encrypted during transmission.
@@ -173,43 +173,43 @@ Network packet capture tools can verify that all WebSocket transmitted data is u
 ### Code Security Audit
 All encryption-related code is completely open source, using standard cryptographic algorithms. Security researchers are welcome to conduct independent audits.
 
-## ⚠️ Security Recommendations
+## 鈿狅笍 Security Recommendations
 
 - **Use Strong Room Passwords**: Room passwords directly affect end-to-end encryption strength; complex passwords are recommended
 - **Password Confidentiality**: If a room password is leaked, all communication content in that room may be decrypted
 - **Use Latest Modern Browsers**: Ensure security and performance of cryptographic APIs
 
-## 🤝 Security Contributions
+## 馃 Security Contributions
 
 Security researchers are welcome to report vulnerabilities and conduct security audits. Critical security issues will be fixed within 24 hours.
 
-## 📄 License & Attribution
+## 馃搫 License & Attribution
 
 ### Open Source License
 This project is licensed under the **ISC License** (see [`LICENSE`](LICENSE)).
 
 ### Fork lineage & original author
-AegisChat is a fork (derivative work) of **[shuaiplus/NodeCrypt](https://github.com/shuaiplus/nodecrypt)**.
-- The original work © 2024 NodeCrypt (shuaiplus) is ISC-licensed; its original copyright notice is fully retained in `LICENSE` as the license requires.
+AegisChat is a fork (derivative work) of **[shuaiplus/NodeCrypt](https://github.com/keaidang/AegisChat)**.
+- The original work 漏 2024 NodeCrypt (shuaiplus) is ISC-licensed; its original copyright notice is fully retained in `LICENSE` as the license requires.
 - Starting in 2026, **VJJJ.DE** renamed and modified this project; those modifications are also released under the ISC License above.
 - Per the ISC License, any redistributed copy must retain both the original copyright notice and this permission notice.
 
 ### Key modifications by VJJJ.DE (relative to upstream NodeCrypt)
 > A complete, auditable source snapshot (per-file SHA-256 + `source.zip` hash) is published at the deployed `/source/` page.
 
-- **Rename & branding**: NodeCrypt → **AegisChat**; new landing hero, manual light/dark toggle, dark-mode fixes.
+- **Rename & branding**: NodeCrypt 鈫?**AegisChat**; new landing hero, manual light/dark toggle, dark-mode fixes.
 - **Post-quantum (PQC, FIPS 203)**: optional per-peer **X25519 + ML-KEM-768** hybrid session keys (browser wasm, runtime self-test, never falsely claims readiness); suite negotiation, upgrade-only gate, re-negotiation.
 - **Message authentication (H2)**: client messages upgraded from unauthenticated ChaCha20 to **XChaCha20-Poly1305 (AEAD + directional AAD + replay protection)**, relay channel upgraded from AES-CBC to **AES-256-GCM**; post-quantum key derivation via **HKDF** (domain separation + key confirmation).
 - **Identity authentication (H1)**: long-term identity key (ECDSA P-256) **signs the handshake; peers verify** and reject tampered keys; pairwise out-of-band safety number.
 - **PQC-only mode**: room-level toggle so non-upgraded members only see a placeholder, eliminating the classical-copy leak.
-- **🔥 Ephemeral messaging**: 1–10s view-triggered burn-after-reading (hold/right-click Send), one-click `recall_all` for sent messages/files, and automatic purge-on-leave.
+- **馃敟 Ephemeral messaging**: 1鈥?0s view-triggered burn-after-reading (hold/right-click Send), one-click `recall_all` for sent messages/files, and automatic purge-on-leave.
 - **Quick start**: public room / encrypted room (random strong credentials + auto-copied share link) / **appointment room (QR of the join link, save/print)**.
 - **Static source-audit page**: auditable source browser at `/source/` with deterministic `source.zip`, `SHA256SUMS`, and a deployed-asset hash attestation chain.
 - Various upstream fixes (dark mode, language default, connection/negotiation timing).
 
 > Note: the original NodeCrypt design, three-layer crypto approach, and core implementation belong to the upstream author shuaiplus; the above are VJJJ.DE's incremental changes.
 
-## ⚠️ Legal & Compliance Notice
+## 鈿狅笍 Legal & Compliance Notice
 
 1. **Purpose & Technical Neutrality**: This project and deployed service (`vjjj.de`) provide an open-source (ISC-licensed) end-to-end encrypted (E2EE) communication tool for legitimate privacy protection, security research, and technical exchange.
 2. **Compliance with Local Laws**: You are solely responsible for ensuring that your use of this service complies with all applicable laws and regulations in your jurisdiction (and your peers' jurisdictions). If the use of encrypted communication tools is restricted or prohibited in your region, please do not use this service.
@@ -219,6 +219,7 @@ AegisChat is a fork (derivative work) of **[shuaiplus/NodeCrypt](https://github.
 
 ---
 
-**AegisChat** - True End-to-End Encrypted Communication 🔐
+**AegisChat** - True End-to-End Encrypted Communication 馃攼
 
 *"In the digital age, encryption is the last line of defense for privacy"*
+

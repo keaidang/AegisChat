@@ -1,7 +1,7 @@
-{
+﻿{
   "name": "aegischat",
   "version": "1.0.0",
-  "description": "端到端加密聊天 (AegisChat)",
+  "description": "绔埌绔姞瀵嗚亰澶?(AegisChat)",
   "main": "worker/index.js",
   "scripts": {
     "build": "vite build && node scripts/build-source-page.mjs --out dist/source --deployed dist/assets",
@@ -14,15 +14,15 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/shuaiplus/nodecrypt.git"
+    "url": "git+https://github.com/keaidang/AegisChat.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "bugs": {
-    "url": "https://github.com/shuaiplus/nodecrypt/issues"
+    "url": "https://github.com/keaidang/AegisChat/issues"
   },
-  "homepage": "https://github.com/shuaiplus/nodecrypt#readme",
+  "homepage": "https://vjjj.de",
   "devDependencies": {
     "autoprefixer": "^10.4.21",
     "cssnano": "^7.0.7",
@@ -45,3 +45,4 @@
     "qrcode": "^1.5.4"
   }
 }
+
