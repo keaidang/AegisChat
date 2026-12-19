@@ -9,18 +9,21 @@
 ### Method 1: One-Click Deploy to Cloudflare Workers
 
 Click the button below for one-click deployment to Cloudflare Workers:
-[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button?projectName=NodeCrypt)](https://deploy.workers.cloudflare.com/?url=https://github.com/shuaiplus/NodeCrypt)
-> Note: This method creates a new project based on the main repository. Future updates to the main repository will not be automatically synchronized.
+[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button?projectName=AegisChat)](https://deploy.workers.cloudflare.com/?url=https://github.com/keaidang/AegisChat)
+> Note: This method creates a new project from this repository. Future updates will not be automatically synchronized; redeploy to update.
 
-### Method 2: Auto-Sync Fork and Deploy (Recommended for Long-term Maintenance)
-1. First, fork this project to your own GitHub account.
-2. Open the Cloudflare Workers console, select "Import from GitHub," and choose your forked repository for deployment.
-> This project has built-in auto-sync workflow. After forking, no action is required. Updates from the main repository will automatically sync to your fork, and Cloudflare will automatically redeploy without manual maintenance.
+### Method 2: Connect Your Own Repository (Recommended for Long-term Maintenance)
+1. Fork this project to your own GitHub account (or clone it into a repository you control).
+2. Open the Cloudflare Workers console, select "Import from GitHub," and choose your repository for deployment.
+> Cloudflare redeploys automatically whenever you push to your repository. To pick up upstream AegisChat updates, sync your fork manually (e.g. GitHub's "Sync fork" button) and the redeploy will follow.
 
 ### Method 3: Docker One-Click Deployment (Recommended for Self-hosting)
 
 ```bash
-docker run -d --name nodecrypt -p 80:80 ghcr.io/shuaiplus/nodecrypt
+# Build from source (no official prebuilt image is published for AegisChat):
+git clone https://github.com/keaidang/AegisChat.git && cd AegisChat
+docker build -t aegischat .
+docker run -d --name aegischat -p 80:80 aegischat
 ```
 
 Access http://localhost:80
